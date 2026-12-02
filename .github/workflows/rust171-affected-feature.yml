@@ -1,0 +1,74 @@
+name: Rust affected-feature minimum version
+'on':
+  push:
+    branches:
+    - codex/rust171-axum-ci-*
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  rust:
+    name: Rust 1.71 locked axum / ${{ matrix.candidate }} / ${{ matrix.state }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - candidate: rust-nested-metadata
+          state: base
+        - candidate: rust-nested-metadata
+          state: candidate
+        - candidate: rust-token-failover
+          state: candidate
+    env:
+      RUST_TEST_THREADS: '1'
+      CARGO_TERM_COLOR: always
+    steps:
+    - name: Checkout control
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        path: control
+        persist-credentials: false
+    - name: Checkout exact Rust base
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: apache/shenyu-client-rust
+        ref: f552acb4adea013b2fd6ded16e8bcc6dcf3059dc
+        path: source
+        persist-credentials: false
+    - name: Verify isolated source identity
+      id: source
+      run: python control/.ci/client-candidates/prepare.py --id ${{ matrix.candidate }} --source source --state ${{ matrix.state
+        }} --output results/source.json
+    - name: Install Rust 1.71.0
+      run: 'rustup toolchain install 1.71.0 --profile minimal
+
+        rustc +1.71.0 -Vv
+
+        cargo +1.71.0 -V'
+    - name: Use reproducible dependency selection for declared minimum Rust
+      run: 'echo ''601546e662b45403635c57c49e88c1108fb517f7ef8566471242e5f0eb02b1da  control/.ci/client-candidates/rust-compatible-Cargo.lock''
+        | sha256sum --check
+
+        cp control/.ci/client-candidates/rust-compatible-Cargo.lock source/Cargo.lock
+
+        sha256sum source/Cargo.lock'
+    - name: Test affected library and Axum feature on Rust 1.71
+      run: python control/.ci/client-candidates/run_logged.py --log results/cargo-test.log --cwd source -- cargo +1.71.0 test
+        -p shenyu-client-rust --features axum --locked -- --skip test_login --skip build_client
+    - name: Verify source identity after tests
+      if: ${{ always() && steps.source.outcome == 'success' }}
+      run: python control/.ci/client-candidates/prepare.py --id ${{ matrix.candidate }} --source source --state ${{ matrix.state
+        }} --output results/source-end.json --verify-only
+    - name: Preserve selected dependency lock and results
+      if: ${{ always() }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: rust171-axum-${{ matrix.candidate }}-${{ matrix.state }}
+        path: 'results/
+
+          source/Cargo.lock'
+        retention-days: 14
