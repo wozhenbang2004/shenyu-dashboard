@@ -46,6 +46,20 @@ it("keeps quoted spaces and escaped quotes in header values", () => {
   ]);
 });
 
+it.each([
+  [String.raw`C:\temp\orders`, String.raw`C:\temp\orders`],
+  ['quoted \\"value\\" \\\\ tail', 'quoted "value" \\ tail'],
+  ["\\$literal \\`name\\`", "$literal `name`"],
+  ["first\\\nsecond", "firstsecond"],
+])("preserves shell quoting for a double-quoted header: %s", (input, value) => {
+  const model = parseCurl(
+    `curl https://api.example.com/a -H "X-Path: ${input}"`,
+  );
+
+  expect(model.ok).toBe(true);
+  expect(model.headers).toEqual([{ name: "X-Path", value }]);
+});
+
 it("treats a single-quoted dollar sign as literal", () => {
   const model = parseCurl("curl 'https://api.example.com/a' -H 'X-Key: a$b'");
   expect(model.ok).toBe(true);

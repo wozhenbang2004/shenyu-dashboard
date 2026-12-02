@@ -191,8 +191,15 @@ function tokenizeCurl(input, model) {
       if (char === '"') {
         quote = null;
       } else if (char === "\\") {
-        i += 1;
-        current += input[i] || "";
+        const next = input[i + 1];
+        if (next === "\n") {
+          i += 1;
+        } else if (["$", "`", '"', "\\"].includes(next)) {
+          i += 1;
+          current += next;
+        } else {
+          current += char;
+        }
       } else {
         if (char === "$" || char === "`") {
           addIssue(

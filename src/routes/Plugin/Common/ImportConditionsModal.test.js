@@ -168,3 +168,28 @@ it("requires reparsing after the request sample changes", () => {
     expect.objectContaining({ paramType: "req_method", paramValue: "POST" }),
   ]);
 });
+
+it("imports literal backslashes from a double-quoted curl header", () => {
+  const onApply = jest.fn();
+  render(
+    <ImportConditionsModal visible onApply={onApply} onCancel={jest.fn()} />,
+  );
+  fireEvent.change(screen.getByLabelText("Request sample"), {
+    target: {
+      value: String.raw`curl https://api.example.com/orders -H "X-Path: C:\temp\orders"`,
+    },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+  fireEvent.click(screen.getByText("Header X-Path"));
+  fireEvent.click(screen.getByRole("button", { name: "Apply selected" }));
+
+  expect(onApply).toHaveBeenCalledWith([
+    expect.objectContaining({ paramType: "uri", paramValue: "/orders" }),
+    expect.objectContaining({ paramType: "req_method", paramValue: "GET" }),
+    expect.objectContaining({
+      paramType: "header",
+      paramName: "X-Path",
+      paramValue: String.raw`C:\temp\orders`,
+    }),
+  ]);
+});
