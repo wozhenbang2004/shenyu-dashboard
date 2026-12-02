@@ -1,0 +1,65 @@
+name: Go declared-version lint with immutable source
+'on':
+  push:
+    branches:
+    - codex/go117-lint-ci-*
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  lint:
+    name: Go 1.17 lint / ${{ matrix.state }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        state:
+        - base
+        - candidate
+    steps:
+    - name: Checkout control
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        path: control
+        persist-credentials: false
+    - name: Set up declared Go 1.17 runtime
+      uses: actions/setup-go@v5
+      with:
+        go-version: 1.17.x
+        cache: false
+    - name: Checkout exact Go base
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: apache/shenyu-client-golang
+        ref: c471f6d4d035314a2bb29d2f5b360c7b6a174dcf
+        path: source
+        persist-credentials: false
+    - name: Apply isolated source and verify identity
+      id: source
+      run: python control/.ci/client-candidates/prepare.py --id go-etcd-empty --source source --state ${{ matrix.state }}
+        --output results/source.json
+    - name: Record declared Go version
+      run: go version
+    - name: Run same resolved upstream linter
+      id: upstream_lint
+      uses: golangci/golangci-lint-action@v3
+      with:
+        version: v1.64.8
+        args: --timeout 5m
+        working-directory: source
+    - name: Verify tested source identity
+      if: ${{ always() && steps.source.outcome == 'success' }}
+      run: python control/.ci/client-candidates/prepare.py --id go-etcd-empty --source source --state ${{ matrix.state }}
+        --output results/source-end.json --verify-only
+    - name: Preserve immutable-source lint outcome
+      if: ${{ always() }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: go117-lint-${{ matrix.state }}
+        path: results/
+        retention-days: 14
+    env:
+      GOFLAGS: -mod=readonly
