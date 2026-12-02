@@ -553,10 +553,12 @@ function ApiDebug() {
           responseInfo.body !== null &&
           typeof responseInfo.body === "object" ? (
             <ReactJson src={responseInfo.body} name={false} />
-          ) : responseInfo.body !== undefined && responseInfo.body !== null ? (
+          ) : responseInfo.body !== undefined ? (
             // JSON primitives and non-JSON upstream bodies render as text only
             <pre style={{ whiteSpace: "pre-wrap", wordWrap: "break-word" }}>
-              {String(responseInfo.body)}
+              {responseInfo.bodyType === "json"
+                ? JSON.stringify(responseInfo.body)
+                : String(responseInfo.body)}
             </pre>
           ) : (
             <Empty description={false} />

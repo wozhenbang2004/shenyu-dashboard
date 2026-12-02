@@ -171,24 +171,28 @@ it("renders a non-JSON response body as literal text instead of HTML", async () 
   expect(container.querySelector("#fake")).toBeNull();
 });
 
-it("renders primitive JSON responses as plain text", async () => {
-  fetch.mockResolvedValue({
-    text: async () => "true",
-    headers: { get: () => null },
-  });
-  jest.spyOn(console, "error").mockImplementation(() => {});
+it.each(["true", "false", "0", "null", '""', '"true"', '"<b>text</b>"'])(
+  "preserves the JSON representation of a primitive response: %s",
+  async (body) => {
+    fetch.mockResolvedValue({
+      text: async () => body,
+      headers: { get: () => null },
+    });
+    jest.spyOn(console, "error").mockImplementation(() => {});
 
-  const { container } = render(
-    <ApiContext.Provider value={contextValue}>
-      <ApiDebug />
-    </ApiContext.Provider>,
-  );
+    const { container } = render(
+      <ApiContext.Provider value={contextValue}>
+        <ApiDebug />
+      </ApiContext.Provider>,
+    );
 
-  fireEvent.submit(container.querySelector("form"));
+    fireEvent.submit(container.querySelector("form"));
 
-  await waitFor(() => expect(container.querySelector("pre")).not.toBeNull());
-  expect(container.querySelector("pre").textContent).toBe("true");
-});
+    await waitFor(() => expect(container.querySelector("pre")).not.toBeNull());
+    expect(container.querySelector("pre").textContent).toBe(body);
+    expect(container.querySelector("pre").children).toHaveLength(0);
+  },
+);
 
 it("submits the saved mock url without re-picking an environment", async () => {
   const { container } = render(
