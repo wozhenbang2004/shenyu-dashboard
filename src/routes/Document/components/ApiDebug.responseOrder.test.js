@@ -79,13 +79,13 @@ function debugView(id) {
         apiData: { envProps: [] },
       }}
     >
-      <ApiDebug />
+      <ApiDebug key={id} />
     </ApiContext.Provider>
   );
 }
 
 it.each(["response", "body"])(
-  "ignores an old API's pending %s after the selection changes",
+  "keeps a keyed replacement empty after an old successful %s",
   async (stage) => {
     const pending = deferred();
     const oldResponse = response("101");
@@ -112,46 +112,101 @@ it.each(["response", "body"])(
   },
 );
 
-it("keeps the latest submitted response when an earlier request finishes last", async () => {
-  const first = deferred();
-  const second = deferred();
-  fetch.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-  const { container, getByRole } = render(debugView("api-1"));
-  fireEvent.submit(container.querySelector("form"));
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-  fireEvent.submit(container.querySelector("form"));
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+it.each(["response", "body"])(
+  "keeps the latest submitted result when an earlier %s finishes last",
+  async (stage) => {
+    const first = deferred();
+    const second = deferred();
+    const oldResponse = response("101");
+    if (stage === "body") {
+      oldResponse.text = jest.fn(() => first.promise);
+      fetch.mockResolvedValueOnce(oldResponse);
+    } else {
+      fetch.mockReturnValueOnce(first.promise);
+    }
+    fetch.mockReturnValueOnce(second.promise);
+    const { container, getByRole } = render(debugView("api-1"));
+    fireEvent.submit(container.querySelector("form"));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    if (stage === "body") {
+      await waitFor(() => expect(oldResponse.text).toHaveBeenCalledTimes(1));
+    }
+    fireEvent.submit(container.querySelector("form"));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
 
-  await act(async () => second.resolve(response("202")));
-  expect(container.querySelector("pre").textContent).toBe("202");
-  await act(async () => first.resolve(response("101")));
+    await act(async () => second.resolve(response("202")));
+    expect(container.querySelector("pre").textContent).toBe("202");
+    await act(async () =>
+      first.resolve(stage === "body" ? "101" : oldResponse),
+    );
 
-  expect(container.querySelector("pre").textContent).toBe("202");
-  fireEvent.click(
-    getByRole("tab", {
-      name: "SHENYU.DOCUMENT.APIDOC.INFO.REQUEST.INFORMATION",
-    }),
-  );
-  expect(container.textContent).toContain("signature-202");
-  expect(container.textContent).not.toContain("signature-101");
-});
+    expect(container.querySelector("pre").textContent).toBe("202");
+    fireEvent.click(
+      getByRole("tab", {
+        name: "SHENYU.DOCUMENT.APIDOC.INFO.REQUEST.INFORMATION",
+      }),
+    );
+    expect(container.textContent).toContain("signature-202");
+    expect(container.textContent).not.toContain("signature-101");
+  },
+);
 
-it("ignores an earlier request failure after another request succeeds", async () => {
+it.each(["response", "body"])(
+  "ignores an earlier %s failure after another request succeeds",
+  async (stage) => {
+    const first = deferred();
+    if (stage === "body") {
+      fetch.mockResolvedValueOnce({
+        ...response("101"),
+        text: () => first.promise,
+      });
+    } else {
+      fetch.mockReturnValueOnce(first.promise);
+    }
+    fetch.mockResolvedValueOnce(response("202"));
+    const { container } = render(debugView("api-1"));
+    fireEvent.submit(container.querySelector("form"));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    fireEvent.submit(container.querySelector("form"));
+    await waitFor(() =>
+      expect(container.querySelector("pre")?.textContent).toBe("202"),
+    );
+
+    await act(async () => first.reject(new Error("earlier request failed")));
+
+    expect(container.querySelector("pre").textContent).toBe("202");
+    expect(message.error).not.toHaveBeenCalled();
+  },
+);
+
+it("does not replace a newer failure with an older successful result", async () => {
   const first = deferred();
   fetch
     .mockReturnValueOnce(first.promise)
-    .mockResolvedValueOnce(response("202"));
+    .mockRejectedValueOnce(new Error("latest request failed"));
   const { container } = render(debugView("api-1"));
   fireEvent.submit(container.querySelector("form"));
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
   fireEvent.submit(container.querySelector("form"));
-  await waitFor(() =>
-    expect(container.querySelector("pre")?.textContent).toBe("202"),
-  );
+  await waitFor(() => expect(message.error).toHaveBeenCalledTimes(1));
 
-  await act(async () => first.reject(new Error("earlier request failed")));
+  await act(async () => first.resolve(response("101")));
 
-  expect(container.querySelector("pre").textContent).toBe("202");
+  expect(container.querySelector("pre")).toBeNull();
+  expect(message.error).toHaveBeenCalledTimes(1);
+});
+
+it("ignores an old failure after ApiInfo replaces the keyed debug panel", async () => {
+  const pending = deferred();
+  fetch.mockReturnValueOnce(pending.promise);
+  const { container, rerender } = render(debugView("api-1"));
+  fireEvent.submit(container.querySelector("form"));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  rerender(debugView("api-2"));
+
+  await act(async () => pending.reject(new Error("previous API failed")));
+
+  expect(container.querySelector("pre")).toBeNull();
   expect(message.error).not.toHaveBeenCalled();
 });
 
