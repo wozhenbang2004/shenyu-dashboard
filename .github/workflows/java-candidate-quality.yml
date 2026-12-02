@@ -1,0 +1,70 @@
+name: Java candidate added-line quality
+'on':
+  push:
+    branches:
+    - codex/java-quality-ci-*
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  quality:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - candidate: java-memory
+          changed_files: 1
+        - candidate: java-sdk
+          changed_files: 2
+    steps:
+    - name: Checkout control
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        path: control
+        persist-credentials: false
+    - name: Checkout exact source base
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: apache/shenyu
+        ref: fe09d226214d646c6f3c146cab05b2da2d7725a1
+        path: source
+        persist-credentials: false
+    - name: Apply patch and verify candidate tree
+      run: python control/.ci/client-candidates/prepare.py --id ${{ matrix.candidate }} --source source --state candidate
+        --output results/source.json
+    - name: Set up Java 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: temurin
+    - name: Create local comparison commit for the HEAD-based quality script
+      working-directory: source
+      run: 'git -c user.name=''CI verification'' -c user.email=''ci-verification@users.noreply.github.com'' commit -m ''Local
+        source identity for added-line validation''
+
+        git rev-parse HEAD HEAD^{tree}'
+    - name: Run quality check and require changed production sources
+      working-directory: source
+      run: 'curl --fail --location --retry 3 https://github.com/checkstyle/checkstyle/releases/download/checkstyle-9.3/checkstyle-9.3-all.jar
+        -o /tmp/checkstyle-9.3-all.jar
+
+        python3 .github/scripts/check-new-code-quality.py --base fe09d226214d646c6f3c146cab05b2da2d7725a1 --checkstyle-jar
+        /tmp/checkstyle-9.3-all.jar | tee ../results/quality.log
+
+        python3 -c "from pathlib import Path; s=Path(''../results/quality.log'').read_text(); assert ''0 finding(s) on added
+        lines in ${{ matrix.changed_files }} changed file(s).'' in s, s"'
+    - name: Confirm source tree remains the candidate
+      working-directory: source
+      run: python3 -c "import json,subprocess; from pathlib import Path; d=json.loads(Path('../control/.ci/client-candidates/manifest.json').read_text())['candidates']['${{
+        matrix.candidate }}']; t=subprocess.check_output(['git','rev-parse','HEAD^{tree}'],text=True).strip(); assert t ==
+        d['candidate_tree']; print(json.dumps({'candidate_head':d['head_sha'],'actual_tree':t,'status':'verified'}))"
+    - name: Preserve quality evidence
+      if: ${{ always() }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: ${{ matrix.candidate }}-quality
+        path: results/
+        retention-days: 14
