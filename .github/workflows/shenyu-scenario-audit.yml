@@ -112,6 +112,13 @@ jobs:
           node-version: '22.x'
           cache: npm
           cache-dependency-path: dashboard/package-lock.json
+      - name: Build the Admin distribution
+        working-directory: admin-source
+        run: |
+          test "$(git rev-parse HEAD)" = "$ADMIN_SHA"
+          mkdir -p ../results
+          mvn --version | tee ../results/maven-version.log
+          mvn -B -ntp -Prelease -Dmaven.javadoc.skip=true -Drat.skip=true -Djacoco.skip=true -DskipITs -DskipTests package -pl ./shenyu-dist/shenyu-admin-dist -am 2>&1 | tee ../results/admin-build.log
       - name: Install dependencies
         env:
           MYSQL_SERVICE_PORT: ${{ job.services.mysql.ports[3306] }}
@@ -131,12 +138,6 @@ jobs:
             python control/.ci/shenyu-scenarios/source.py verify dashboard 12 "$variant"
             mv dashboard/dist "$RUNNER_TEMP/registry-$variant"
           done
-      - name: Build the Admin distribution
-        working-directory: admin-source
-        run: |
-          test "$(git rev-parse HEAD)" = "$ADMIN_SHA"
-          bash .github/scripts/ensure-maven-wrapper.sh
-          ./mvnw -B -ntp -Prelease -Dmaven.javadoc.skip=true -Drat.skip=true -Djacoco.skip=true -DskipITs -DskipTests package -pl ./shenyu-dist/shenyu-admin-dist -am 2>&1 | tee ../results/admin-build.log
       - name: Initialize a disposable MySQL and run the normal Registry page
         env:
           MYSQL_CONTAINER: ${{ job.services.mysql.id }}
