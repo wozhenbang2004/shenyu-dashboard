@@ -26,7 +26,8 @@ for method, fails in expectations.items():
         issue = case.find("failure")
         assert (issue is not None) == fails
         if fails:
-            assert "LinkedHashMap" in issue.get("message") and "Item" in issue.get("message")
+            details = issue.get("message", "") + "".join(issue.itertext())
+            assert "LinkedHashMap" in details and "Item" in details
 
 if variant in ("candidate", "combined"):
     for method in ("resolvesInheritedReturnTypesAgainstTheClientInterface", "resolvesInheritedTextAndRawResponseTypes",
