@@ -54,12 +54,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RealSpringMvcParamTest {
 
-    @TempDir
-    Path serverDirectory;
-
     @ParameterizedTest
     @ValueSource(strings = {"apache", "okhttp"})
-    void appliesTheEndpointDefaultForOmittedValues(final String transport) throws Exception {
+    void appliesTheEndpointDefaultForOmittedValues(final String transport, @TempDir final Path serverDirectory) throws Exception {
         final String variant = System.getProperty("scenario.variant");
         assertTrue("baseline".equals(variant) || "candidate".equals(variant));
         final Tomcat tomcat = new Tomcat();

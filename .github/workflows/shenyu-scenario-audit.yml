@@ -1,7 +1,7 @@
 name: Verify ShenYu user scenarios
 'on':
   push:
-    branches: [ci/shenyu-user-scenarios]
+    branches: [ci/shenyu-user-scenarios, ci/shenyu-user-scenarios-java]
 permissions:
   contents: read
 defaults:
@@ -53,6 +53,7 @@ jobs:
             source/shenyu-sdk/shenyu-sdk-spring/target/surefire-reports/TEST-*.RealSpringMvcParamTest.xml
 
   registry:
+    if: github.ref_name == 'ci/shenyu-user-scenarios'
     name: Dashboard Registry / Chromium + Admin + MySQL
     runs-on: ubuntu-24.04
     timeout-minutes: 30
