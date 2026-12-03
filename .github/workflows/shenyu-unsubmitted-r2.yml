@@ -1,0 +1,260 @@
+name: Verify revised ShenYu SDK review candidates
+'on':
+  push:
+    branches: [ci/shenyu-unsubmitted-r2]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  CONTROL: .ci/shenyu-unsubmitted-r2
+  JAVA_SHA: 29bc013f3a827e3b34ff66b1e4dce30f2ec71572
+  PYTHON_SHA: 293a9e692900606a8842bf1a6fdc872d59c8a3d2
+
+jobs:
+  cookies:
+    name: Spring Cookie / Java ${{ matrix.java }} / ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21']
+        variant: [baseline, prior, candidate]
+    env:
+      VARIANT: ${{ matrix.variant }}
+      MODULE: shenyu-sdk/shenyu-sdk-spring
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu
+          ref: ${{ env.JAVA_SHA }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+          cache-dependency-path: source/**/pom.xml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run the Spring SDK against Flask over loopback
+        run: |
+          mkdir -p results
+          python -m pip install Flask==3.1.2 Werkzeug==3.1.3
+          python "control/$CONTROL/source.py" prepare source 13 "$VARIANT" | tee results/source-start.json
+          fixture="source/$MODULE/src/test/java/org/apache/shenyu/sdk/spring/cookie"
+          mkdir -p "$fixture"
+          cp "control/$CONTROL/CookiePreferencesScenarioTest.java" "$fixture/"
+          python -u "control/$CONTROL/preferences_flask.py" "$RUNNER_TEMP/flask.port" > results/flask.log 2>&1 &
+          flask_pid=$!
+          trap 'kill "$flask_pid" 2>/dev/null || true' EXIT
+          for i in {1..40}; do
+            test ! -s "$RUNNER_TEMP/flask.port" || break
+            sleep 0.25
+          done
+          test -s "$RUNNER_TEMP/flask.port"
+          port="$(cat "$RUNNER_TEMP/flask.port")"
+          cd source
+          java -version 2>&1 | tee ../results/java-version.log
+          settings="$GITHUB_WORKSPACE/control/$CONTROL/maven-settings.xml"
+          bash "../control/$CONTROL/with-maven-wrapper.sh" -s "$settings" -B -ntp -pl "$MODULE" -am test -Prelease \
+            -DskipRemoteResources=true -Djacoco.skip=true -Dtest=CookiePreferencesScenarioTest,CookieValueParameterProcessorTest,ShenyuClientMethodHandlerTest \
+            -Dsurefire.failIfNoSpecifiedTests=false "-Dscenario.port=$port" 2>&1 | tee ../results/maven-test.log
+          cp "$MODULE"/target/cookies-*.txt ../results/
+          cp "$MODULE"/target/surefire-reports/TEST-*Cookie*.xml "$MODULE"/target/surefire-reports/TEST-*ShenyuClientMethodHandlerTest.xml ../results/
+          python "../control/$CONTROL/verify_cookies.py" ../results "$VARIANT"
+          python "../control/$CONTROL/source.py" verify . 13 "$VARIANT" | tee ../results/source-end.json
+      - name: Verify Java source quality and licenses
+        if: matrix.java == '17' && matrix.variant == 'candidate'
+        working-directory: source
+        run: |
+          git -c user.name='CI verification' -c user.email='ci-verification@users.noreply.github.com' commit -qm 'Verify Spring SDK cookie serialization'
+          jar="$RUNNER_TEMP/checkstyle-9.3-all.jar"
+          curl -fsSL --retry 3 https://github.com/checkstyle/checkstyle/releases/download/checkstyle-9.3/checkstyle-9.3-all.jar -o "$jar"
+          printf '%s  %s\n' 02ad3307e46059a7c4f8af6c5f61f477bc5fd910e56afb145c45904c95d213ac "$jar" | sha256sum --check --strict
+          python3 .github/scripts/check-new-code-quality.py --base "$JAVA_SHA" --mode enforce --checkstyle-jar "$jar" | tee ../results/checkstyle.log
+          grep -F '0 finding(s) on added lines in 1 changed file(s).' ../results/checkstyle.log
+          bash "../control/$CONTROL/with-maven-wrapper.sh" -s "$GITHUB_WORKSPACE/control/$CONTROL/maven-settings.xml" -B -ntp -pl "$MODULE" -am apache-rat:check -DskipRemoteResources=true 2>&1 | tee ../results/rat.log
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cookie-java-${{ matrix.java }}-${{ matrix.variant }}
+          path: results/
+
+  python:
+    name: Python SDK / ${{ matrix.python }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.6', '3.7', '3.8', '3.9', '3.10']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu-client-python
+          ref: ${{ env.PYTHON_SHA }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu-client-python
+          ref: ${{ env.PYTHON_SHA }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python == '3.6' && '3.12' || matrix.python }}
+      - name: Prepare, test and verify both Python SDK trees
+        env:
+          TEST_PYTHON: ${{ matrix.python }}
+        run: |
+          mkdir -p results
+          for variant in baseline candidate; do
+            python "control/$CONTROL/source.py" prepare "$variant" 14 "$variant" | tee "results/source-start-$variant.json"
+          done
+          git -C baseline apply "$GITHUB_WORKSPACE/control/$CONTROL/14-regression.patch"
+          if [ "$TEST_PYTHON" = '3.6' ]; then
+            image=python:3.6.15-slim-bullseye
+            docker pull "$image"
+            docker image inspect "$image" --format '{{index .RepoDigests 0}}' | tee results/python-image.txt
+            docker run --rm --volume "$PWD:/work" --workdir /work "$image" bash -euo pipefail -c '
+              python -m pip install --disable-pip-version-check pytest==6.2.5 requests==2.27.1
+              bash control/.ci/shenyu-unsubmitted-r2/test_namespaces.sh
+            '
+          else
+            python -m pip install pytest-cov -r baseline/requirements.txt
+            bash "control/$CONTROL/test_namespaces.sh"
+          fi
+          for variant in baseline candidate; do
+            python "control/$CONTROL/source.py" verify "$variant" 14 "$variant" | tee "results/source-end-$variant.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: namespaces-python-${{ matrix.python }}
+          path: results/
+
+  admin:
+    name: Python namespace registration / real Admin + MySQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ADMIN_URL: http://127.0.0.1:9095
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_DATABASE: shenyu
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ci-shenyu-mysql-ephemeral
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: '123456'
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-shenyu-mysql-ephemeral
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: shenyu
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysqladmin ping --host=127.0.0.1 --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu
+          ref: ${{ env.JAVA_SHA }}
+          path: admin-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu-client-python
+          ref: ${{ env.PYTHON_SHA }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu-client-python
+          ref: ${{ env.PYTHON_SHA }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: admin-source/**/pom.xml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the Admin distribution from the pinned release sources
+        working-directory: admin-source
+        run: |
+          mkdir -p ../results
+          test "$(git rev-parse HEAD)" = "$JAVA_SHA"
+          printf '%s\n' "$JAVA_SHA" > ../results/admin-commit.txt
+          mvn -s "$GITHUB_WORKSPACE/control/$CONTROL/maven-settings.xml" -B -ntp -Prelease -Dmaven.javadoc.skip=true -Drat.skip=true             -Djacoco.skip=true -DskipITs -DskipTests package -pl ./shenyu-dist/shenyu-admin-dist -am 2>&1 | tee ../results/admin-build.log
+      - name: Prepare both SDK trees and initialize Admin and MySQL
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+          MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+        run: |
+          echo "::add-mask::$MYSQL_PASSWORD"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          mkdir -p results
+          python -m pip install 'requests==2.32.5' 'PyMySQL[rsa]==1.1.2'
+          for variant in baseline candidate; do
+            python "control/$CONTROL/source.py" prepare "$variant" 14 "$variant" | tee "results/source-start-$variant.json"
+            git -C "$variant" worktree add --detach "$GITHUB_WORKSPACE/lifecycle-$variant" "$PYTHON_SHA"
+            python "control/$CONTROL/source.py" prepare-lifecycle "lifecycle-$variant" 14 "$variant" | tee "results/source-lifecycle-start-$variant.json"
+          done
+          archive=( admin-source/shenyu-dist/shenyu-admin-dist/target/apache-shenyu-*.tar.gz )
+          test "${#archive[@]}" -eq 1
+          sha256sum "${archive[0]}" > results/admin-distribution.sha256
+          dir="$RUNNER_TEMP/shenyu-namespace-admin"
+          mkdir -p "$dir"
+          tar -xzf "${archive[0]}" -C "$dir" --strip-components=1
+          driver="$HOME/.m2/repository/com/mysql/mysql-connector-j/8.3.0/mysql-connector-j-8.3.0.jar"
+          if [ ! -f "$driver" ]; then
+            mvn -s "control/$CONTROL/maven-settings.xml" -B org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get               -Dartifact=com.mysql:mysql-connector-j:8.3.0 -Dtransitive=false
+          fi
+          cp "$driver" "$dir/lib/"
+          schema=admin-source/db/init/mysql/schema.sql
+          sha256sum "$driver" "$schema" > results/mysql-inputs.sha256
+          docker exec -i "$MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --user=root --database=shenyu' < "$schema"
+          jwt_key="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          echo "::add-mask::$jwt_key"
+          export SPRING_PROFILES_ACTIVE=mysql
+          export SERVER_ADDRESS=127.0.0.1
+          export SPRING_DATASOURCE_URL="jdbc:mysql://$MYSQL_HOST:$MYSQL_PORT/$MYSQL_DATABASE?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+          export SPRING_DATASOURCE_USERNAME="$MYSQL_USER"
+          export SPRING_DATASOURCE_PASSWORD="$MYSQL_PASSWORD"
+          JAVA_TOOL_OPTIONS="-Dshenyu.jwt.secretKey=$jwt_key -Dshenyu.database.init_enable=false" sh "$dir/bin/start.sh" > "$RUNNER_TEMP/namespace-admin-start.log" 2>&1
+          python "control/$CONTROL/namespace_admin.py" baseline candidate lifecycle-baseline lifecycle-candidate | tee results/namespace-admin.log
+          for variant in baseline candidate; do
+            python "control/$CONTROL/source.py" verify "$variant" 14 "$variant" | tee "results/source-end-$variant.json"
+            python "control/$CONTROL/source.py" verify-lifecycle "lifecycle-$variant" 14 "$variant" | tee "results/source-lifecycle-end-$variant.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: namespaces-admin-mysql
+          path: results/

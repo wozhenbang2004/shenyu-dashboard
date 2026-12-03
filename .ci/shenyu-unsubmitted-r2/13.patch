@@ -1,0 +1,123 @@
+diff --git a/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandler.java b/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandler.java
+index 30a88ad8d5cd926d2a219d0fecec89b21424018f..be6c6a0a2da387313be1dffebc3384e23a98b39f 100644
+--- a/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandler.java
++++ b/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandler.java
+@@ -38,6 +38,9 @@ import java.io.IOException;
+ import java.lang.annotation.Annotation;
+ import java.lang.reflect.Method;
+ import java.lang.reflect.ParameterizedType;
++import java.util.ArrayList;
++import java.util.Collection;
++import java.util.List;
+ import java.util.Map;
+ import java.util.Objects;
+ 
+@@ -142,6 +145,24 @@ public class ShenyuClientMethodHandler {
+                 processor.processArgument(request, paramAnnotation, args[paramMetadata.getParamIndexOnMethod()]);
+             }
+         }
++        combineCookieHeaders(request.getHeaders());
+         return request;
+     }
++
++    private static void combineCookieHeaders(final Map<String, Collection<String>> headers) {
++        final List<String> cookies = new ArrayList<>();
++        for (Map.Entry<String, Collection<String>> header : headers.entrySet()) {
++            if (HttpHeaders.COOKIE.equalsIgnoreCase(header.getKey())) {
++                cookies.addAll(header.getValue());
++            }
++        }
++        if (cookies.size() < 2) {
++            return;
++        }
++        final String cookieHeader = String.join("; ", cookies);
++        cookies.clear();
++        cookies.add(cookieHeader);
++        headers.keySet().removeIf(HttpHeaders.COOKIE::equalsIgnoreCase);
++        headers.put(HttpHeaders.COOKIE, cookies);
++    }
+ }
+diff --git a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandlerTest.java b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandlerTest.java
+index 0fe5fd6a5b473d2e03d0c3e79e02309a857bb331..298ae39875d9018b85f4187b1e3dc98bd0b416de 100644
+--- a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandlerTest.java
++++ b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandlerTest.java
+@@ -19,11 +19,19 @@ package org.apache.shenyu.sdk.spring.proxy;
+ 
+ import java.io.IOException;
+ import java.util.Arrays;
++import java.util.Collection;
+ import java.util.Collections;
+ import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
+ import org.apache.shenyu.sdk.core.ShenyuRequest;
+ import org.apache.shenyu.sdk.core.ShenyuResponse;
+ import org.apache.shenyu.sdk.core.common.RequestTemplate;
++import org.apache.shenyu.sdk.spring.ShenyuClientFactoryBean;
++import org.apache.shenyu.sdk.spring.annotation.CookieValueParameterProcessor;
++import org.apache.shenyu.sdk.spring.annotation.RequestHeaderParameterProcessor;
++import org.apache.shenyu.sdk.spring.support.SpringMvcContract;
+ import static org.junit.jupiter.api.Assertions.assertAll;
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+ import static org.junit.jupiter.api.Assertions.assertNull;
+@@ -32,8 +40,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
+ import org.junit.jupiter.api.Test;
+ import org.junit.jupiter.api.condition.DisabledForJreRange;
+ import org.junit.jupiter.api.condition.JRE;
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.ValueSource;
++import org.springframework.http.HttpHeaders;
+ import org.springframework.http.HttpStatus;
+ import org.springframework.test.util.ReflectionTestUtils;
++import org.springframework.web.bind.annotation.CookieValue;
++import org.springframework.web.bind.annotation.GetMapping;
++import org.springframework.web.bind.annotation.RequestHeader;
+ import org.springframework.web.client.HttpClientErrorException;
+ 
+ /**
+@@ -94,6 +108,30 @@ public class ShenyuClientMethodHandlerTest extends AbstractProxyTest {
+         }
+     }
+ 
++    @ParameterizedTest
++    @ValueSource(strings = {"lowercaseStaticCookie", "lateRequestHeader"})
++    public void combinesCookieFieldsAfterBinding(final String method) throws IOException {
++        final RequestTemplate template = new SpringMvcContract().parseAndValidateRequestTemplate(CookieClient.class, new ShenyuClientFactoryBean()).stream()
++                .filter(item -> item.getMethod().getName().equals(method)).findFirst().orElseThrow();
++        template.setUrl("http://localhost");
++        final Map<String, Collection<String>> staticHeaders = new HashMap<>(template.getHeaders());
++        final Object[] args = "lowercaseStaticCookie".equals(method) ? new Object[]{"dark", "second"} : new Object[]{"fr", "theme=dark", "second"};
++        final ShenyuClientMethodHandler handler = new ShenyuClientMethodHandler(null, template, request -> {
++            final Map<String, Collection<String>> headers = request.getHeaders();
++            assertEquals(Set.of(HttpHeaders.COOKIE, "X-Preference-Trace"), headers.keySet());
++            final Collection<String> cookies = headers.get(HttpHeaders.COOKIE);
++            assertEquals(1, cookies.size());
++            assertEquals(Set.of("locale=fr", "theme=dark"), Set.of(cookies.iterator().next().split("; ")));
++            assertEquals(List.of("first", "second"), headers.get("X-Preference-Trace"));
++            cookies.clear();
++            return new ShenyuResponse(200, "", Collections.emptyMap(), "", request);
++        }, Map.of(CookieValue.class, new CookieValueParameterProcessor(), RequestHeader.class, new RequestHeaderParameterProcessor()));
++
++        handler.invoke(args);
++        handler.invoke(args);
++        assertEquals(staticHeaders, template.getHeaders());
++    }
++
+     private Object invokeWithStatus(final int status, final Class<?> returnType) throws IOException {
+         final RequestTemplate template = new RequestTemplate();
+         template.setHttpMethod(ShenyuRequest.HttpMethod.GET);
+@@ -119,4 +157,13 @@ public class ShenyuClientMethodHandlerTest extends AbstractProxyTest {
+         return new ShenyuResponse(status, HttpStatus.valueOf(status).getReasonPhrase(), Collections.emptyMap(), body, request);
+     }
+ 
++    private interface CookieClient {
++
++        @GetMapping(value = "/preferences", headers = {"cookie=locale=fr", "X-Preference-Trace=first"})
++        ShenyuResponse lowercaseStaticCookie(@CookieValue("theme") String theme, @RequestHeader("X-Preference-Trace") String trace);
++
++        @GetMapping(value = "/preferences", headers = "X-Preference-Trace=first")
++        ShenyuResponse lateRequestHeader(@CookieValue("locale") String locale, @RequestHeader("Cookie") String cookie, @RequestHeader("X-Preference-Trace") String trace);
++    }
++
+ }
