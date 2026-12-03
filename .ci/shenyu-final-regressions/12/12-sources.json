@@ -1,0 +1,22 @@
+{
+  "base": "ec6d9d644547c4453afc33a29f6f99d5d4fb88c7",
+  "test": "src/routes/System/Registry/List.test.js",
+  "test_sha256": "1dd217592ab1ef3f01677becf71581c92fa08ae49e1a2d26517be741d76a4191",
+  "variants": {
+    "mutant": {
+      "patch": "without-applied-query.patch",
+      "sha256": "f9012f7ddac037c5329bf2d9bab9f50dfeb07acf619d72c997daead95f90db0b",
+      "tree": "33c3c6d53934bc2961c3d3f591e8ccc95d882ccf"
+    },
+    "baseline": {
+      "patch": "baseline.patch",
+      "sha256": "347777ddeb6c5194d1eebdb023d1da8bc8b271e97ccbfb00c71719ecad2597a8",
+      "tree": "59cf702305715199f229026a24c7d1416af33c37"
+    },
+    "candidate": {
+      "patch": "candidate.patch",
+      "sha256": "8467f0b924bed797cbc312dadd0ec417f65369aeb6af971b08a89f86f4b03aa9",
+      "tree": "7058032bc13cb4d53598c94d10e7bcaaba6c52c8"
+    }
+  }
+}

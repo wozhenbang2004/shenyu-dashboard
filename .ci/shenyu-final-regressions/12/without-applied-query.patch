@@ -1,0 +1,329 @@
+diff --git a/src/models/registry.js b/src/models/registry.js
+index 47c1404164c05f877ed7cd28186e6497f27b4c90..d7f60358188fe24b00a4c5a23a84cd7633f29dec 100755
+--- a/src/models/registry.js
++++ b/src/models/registry.js
+@@ -31,6 +31,7 @@ export default {
+     registryList: [],
+     total: 0,
+     latestQuery: null,
++    appliedQuery: null,
+   },
+ 
+   effects: {
+@@ -139,6 +140,7 @@ export default {
+         ...state,
+         registryList: payload.dataList,
+         total: payload.total,
++        appliedQuery: payload.appliedQuery,
+       };
+     },
+   },
+diff --git a/src/routes/System/Registry/List.test.js b/src/routes/System/Registry/List.test.js
+index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..3582c1490f7cbf579a030057405ae01cf5648681 100644
+--- a/src/routes/System/Registry/List.test.js
++++ b/src/routes/System/Registry/List.test.js
+@@ -24,9 +24,14 @@ import {
+   within,
+   waitFor,
+ } from "@testing-library/react";
++import { runSaga } from "redux-saga";
++import * as effects from "redux-saga/effects";
+ import Registry from "./index";
++import registryModel from "../../../models/registry";
++import { getRegistryList } from "../../../services/api";
+ 
+ jest.mock("react-redux", () => ({ connect: () => (Component) => Component }));
++jest.mock("../../../services/api", () => ({ getRegistryList: jest.fn() }));
+ jest.mock(
+   "../../../utils/AuthButton",
+   () =>
+@@ -38,7 +43,7 @@ jest.mock("../../../utils/IntlUtils", () => ({
+   getIntlContent: (key) => key,
+ }));
+ jest.mock("../../../components/ui/feedback", () => ({
+-  message: { warn: jest.fn(), destroy: jest.fn() },
++  message: { warn: jest.fn(), destroy: jest.fn(), error: jest.fn() },
+ }));
+ const data = [
+   {
+@@ -60,31 +65,80 @@ const data = [
+     address: "127.0.0.1:8848",
+   },
+ ];
+-function setup() {
++async function setup() {
+   const dispatch = jest.fn();
+   const ref = React.createRef();
+-  render(
++  let registry = registryModel.state;
++  const page = () => (
+     <Registry
+       ref={ref}
+-      registry={{ registryList: data, total: 40 }}
++      registry={registry}
+       language="en-US"
+       loading={false}
+       dispatch={dispatch}
+-    />,
++    />
+   );
+-  return { dispatch, ref };
++  const view = render(page());
++  const respond = async (response) => {
++    getRegistryList.mockReturnValueOnce(response);
++    await runSaga(
++      {
++        getState: () => ({ registry }),
++        dispatch: (action) => {
++          registry = registryModel.reducers[action.type](registry, action);
++        },
++      },
++      registryModel.effects.fetch,
++      dispatch.mock.lastCall[0],
++      effects,
++    ).done;
++    view.rerender(page());
++  };
++  const showResults = (rows, total = rows.length) =>
++    respond({
++      code: 200,
++      data: {
++        dataList: rows.map((row) => ({ ...row })),
++        page: { totalCount: total },
++      },
++    });
++  await showResults(data, 40);
++  return { dispatch, ref, respond, showResults };
+ }
+ 
+-it("renders protocol and configuration fields without exposing a password", () => {
+-  setup();
++const choose = (id) =>
++  fireEvent.click(
++    within(screen.getByText(id, { exact: true }).closest("tr")).getByRole(
++      "checkbox",
++    ),
++  );
++
++const confirmDeletion = () => {
++  fireEvent.click(
++    screen.getByRole("button", { name: "SHENYU.COMMON.DELETE.NAME" }),
++  );
++  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++};
++
++async function changePageSize() {
++  fireEvent.click(screen.getByText("Items per page: 12", { exact: true }));
++  const option = await screen.findByRole("option", {
++    name: /Items per page: 20$/,
++  });
++  fireEvent.click(option);
++  fireEvent.animationEnd(option.closest("[x-placement]"));
++}
++
++it("renders protocol and configuration fields without exposing a password", async () => {
++  await setup();
+   expect(screen.getByText("ZOOKEEPER")).toBeTruthy();
+   expect(screen.getByText("127.0.0.1:2181")).toBeTruthy();
+   expect(screen.getByText("reader")).toBeTruthy();
+   expect(screen.queryByText("not-rendered-password")).toBeNull();
+ });
+ 
+-it("applies ID and address filters on query", () => {
+-  const { dispatch } = setup();
++it("applies ID and address filters on query", async () => {
++  const { dispatch } = await setup();
+   dispatch.mockClear();
+   fireEvent.change(screen.getByPlaceholderText("SHENYU.REGISTRY.REGISTRY_ID"), {
+     target: { value: "alpha" },
+@@ -106,8 +160,8 @@ it("applies ID and address filters on query", () => {
+   });
+ });
+ 
+-it("looks up edit details using the row ID", () => {
+-  const { dispatch } = setup();
++it("looks up edit details using the row ID", async () => {
++  const { dispatch } = await setup();
+   const row = screen.getByText("alpha", { exact: true }).closest("tr");
+   fireEvent.click(within(row).getByText("SHENYU.SYSTEM.EDITOR"));
+   expect(dispatch).toHaveBeenCalledWith(
+@@ -118,17 +172,10 @@ it("looks up edit details using the row ID", () => {
+   );
+ });
+ 
+-it("confirms only selected registry row IDs", () => {
+-  const { dispatch } = setup();
+-  fireEvent.click(
+-    within(screen.getByText("beta", { exact: true }).closest("tr")).getByRole(
+-      "checkbox",
+-    ),
+-  );
+-  fireEvent.click(
+-    screen.getByRole("button", { name: "SHENYU.COMMON.DELETE.NAME" }),
+-  );
+-  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++it("confirms only selected registry row IDs", async () => {
++  const { dispatch } = await setup();
++  choose("beta");
++  confirmDeletion();
+   expect(dispatch).toHaveBeenCalledWith(
+     expect.objectContaining({
+       type: "registry/delete",
+@@ -137,8 +184,75 @@ it("confirms only selected registry row IDs", () => {
+   );
+ });
+ 
+-it("requests the next server page once", () => {
+-  const { dispatch } = setup();
++it.each([
++  [
++    "the Query button",
++    "SHENYU.REGISTRY.REGISTRY_ID",
++    "beta",
++    () =>
++      fireEvent.click(
++        screen.getByRole("button", { name: "SHENYU.SYSTEM.SEARCH" }),
++      ),
++  ],
++  ["a page size change", "SHENYU.REGISTRY.ADDRESS", "8848", changePageSize],
++])(
++  "clears selection after filter changes applied by %s",
++  async (_action, filter, value, applyQuery) => {
++    const { dispatch, showResults } = await setup();
++    choose("alpha");
++    fireEvent.change(screen.getByPlaceholderText(filter), {
++      target: { value },
++    });
++    await applyQuery();
++    await showResults([data[1]]);
++    expect(screen.queryByText("alpha", { exact: true })).toBeNull();
++    dispatch.mockClear();
++    confirmDeletion();
++    expect(dispatch).not.toHaveBeenCalled();
++    choose("beta");
++    confirmDeletion();
++    expect(dispatch).toHaveBeenCalledWith(
++      expect.objectContaining({
++        type: "registry/delete",
++        payload: { list: ["row-b"] },
++      }),
++    );
++  },
++);
++
++it("keeps selected IDs when moving to another page with the same filters", async () => {
++  const { dispatch, showResults } = await setup();
++  choose("alpha");
++  fireEvent.click(screen.getByLabelText("Next"));
++  await showResults([data[1]], 40);
++  confirmDeletion();
++  expect(dispatch).toHaveBeenCalledWith(
++    expect.objectContaining({
++      type: "registry/delete",
++      payload: { list: ["row-a"] },
++    }),
++  );
++});
++
++it("clears selection after filter changes applied by a successful search retry", async () => {
++  const { dispatch, respond, showResults } = await setup();
++  const query = screen.getByRole("button", { name: "SHENYU.SYSTEM.SEARCH" });
++  fireEvent.change(screen.getByPlaceholderText("SHENYU.REGISTRY.REGISTRY_ID"), {
++    target: { value: "beta" },
++  });
++  fireEvent.click(query);
++  await respond({ code: 500, message: "Registry query failed" });
++  choose("alpha");
++  fireEvent.click(query);
++  await showResults([data[1]]);
++  expect(screen.queryByText("alpha", { exact: true })).toBeNull();
++  dispatch.mockClear();
++  confirmDeletion();
++  expect(dispatch).not.toHaveBeenCalled();
++});
++
++it("requests the next server page once", async () => {
++  const { dispatch } = await setup();
+   dispatch.mockClear();
+   fireEvent.click(
+     screen.queryByTitle("Next Page") || screen.getByLabelText("Next"),
+@@ -153,16 +267,11 @@ it("requests the next server page once", () => {
+ });
+ 
+ it("resets a size change to page one with one request", async () => {
+-  const { dispatch } = setup();
++  const { dispatch } = await setup();
+   fireEvent.click(screen.getByLabelText("Next"));
+   fireEvent.click(screen.getByLabelText("Next"));
+   dispatch.mockClear();
+-  fireEvent.click(screen.getByText("Items per page: 12", { exact: true }));
+-  const option = await screen.findByRole("option", {
+-    name: /Items per page: 20$/,
+-  });
+-  fireEvent.click(option);
+-  fireEvent.animationEnd(option.closest("[x-placement]"));
++  await changePageSize();
+   await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+   expect(dispatch).toHaveBeenCalledWith(
+     expect.objectContaining({
+@@ -172,15 +281,15 @@ it("resets a size change to page one with one request", async () => {
+   );
+ });
+ 
+-it("cancels a dialog without an unrelated refresh", () => {
+-  const { dispatch, ref } = setup();
++it("cancels a dialog without an unrelated refresh", async () => {
++  const { dispatch, ref } = await setup();
+   dispatch.mockClear();
+   act(() => ref.current.closeModal());
+   expect(dispatch).not.toHaveBeenCalled();
+ });
+ 
+-it("lets the model reload the cleared first-page query after creation", () => {
+-  const { dispatch, ref } = setup();
++it("lets the model reload the cleared first-page query after creation", async () => {
++  const { dispatch, ref } = await setup();
+   act(() =>
+     ref.current.setState({
+       currentPage: 3,
+@@ -211,8 +320,8 @@ it("lets the model reload the cleared first-page query after creation", () => {
+   expect(ref.current.state.currentPage).toBe(1);
+ });
+ 
+-it("retains filters for the post-deletion refresh", () => {
+-  const { dispatch } = setup();
++it("retains filters for the post-deletion refresh", async () => {
++  const { dispatch } = await setup();
+   fireEvent.change(screen.getByPlaceholderText("SHENYU.REGISTRY.REGISTRY_ID"), {
+     target: { value: "beta" },
+   });
+diff --git a/src/routes/System/Registry/index.js b/src/routes/System/Registry/index.js
+index 1fff433128b6def63fc99ac061099b494be91b4e..1e20f4d149d31d2e64d438e857e5849e64d1c1d1 100755
+--- a/src/routes/System/Registry/index.js
++++ b/src/routes/System/Registry/index.js
+@@ -59,13 +59,23 @@ export default class Registry extends Component {
+     this.query();
+   }
+ 
+-  componentDidUpdate() {
+-    const { language } = this.props;
++  componentDidUpdate(prevProps) {
++    const { language, registry } = this.props;
+     const { localeName } = this.state;
+     if (language !== localeName) {
+       this.initColumns();
+       this.changeLocale(language);
+     }
++    const { appliedQuery } = registry;
++    const previousQuery = prevProps.registry.appliedQuery;
++    if (
++      appliedQuery &&
++      previousQuery &&
++      (appliedQuery.registryId !== previousQuery.registryId ||
++        appliedQuery.address !== previousQuery.address)
++    ) {
++      this.setState({ selectedRowKeys: [] });
++    }
+   }
+ 
+   /**

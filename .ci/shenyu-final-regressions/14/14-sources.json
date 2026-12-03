@@ -1,0 +1,27 @@
+{
+  "base": "293a9e692900606a8842bf1a6fdc872d59c8a3d2",
+  "test": "test/test_register_namespaces.py",
+  "test_sha256": "d84dc9fa2b062470a14937c38a4a300438f264d48ff79f96d9102509ccce9801",
+  "variants": {
+    "baseline": {
+      "patch": "baseline.patch",
+      "sha256": "430d94a18c7727152189e76d4a08ee58361262d762b1fe1f51ea84fa36a9b09d",
+      "tree": "94856a620b38f6784e6fd4e289aa80ab4ac35962"
+    },
+    "candidate": {
+      "patch": "candidate.patch",
+      "sha256": "bfb9855cf333990ce646e6d37bd2862dfc47ba1827835db084df7ca5f072d133",
+      "tree": "525e7fed16fd601443cbf130e0e20ace93b00069"
+    }
+  },
+  "prerequisite": {
+    "patch": "06.patch",
+    "sha256": "920abc566cc4e8e2f395f561a3f7cd725833873cc0737841ba0764f43be819e1",
+    "tree": "f82f86ef5870f286ecc4dd99409397293a4f6335"
+  },
+  "submission": {
+    "patch": "after-06.patch",
+    "sha256": "d180c67c6df97c6d12424901e21cc58832f9ea07e151694acde06e8132d8e0f1",
+    "tree": "525e7fed16fd601443cbf130e0e20ace93b00069"
+  }
+}

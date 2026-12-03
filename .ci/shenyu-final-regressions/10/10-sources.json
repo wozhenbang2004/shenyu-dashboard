@@ -1,0 +1,17 @@
+{
+  "base": "f552acb4adea013b2fd6ded16e8bcc6dcf3059dc",
+  "test": "shenyu-client-rust/tests/token_failover.rs",
+  "test_sha256": "55208556074dc841348ca88ea8028b9700835837ea47f3718a9ee7854e2dddba",
+  "variants": {
+    "baseline": {
+      "patch": "baseline.patch",
+      "sha256": "92969a0b63c5a297a1c22e0f313c569d0bcbabe01a2b33cb1cbabecbe3f058f8",
+      "tree": "2e17879ac6769c0241eada1a97a091d17353f3d8"
+    },
+    "candidate": {
+      "patch": "candidate.patch",
+      "sha256": "dbefe20ff1d88241221855ec26a3bd53d3d3f48d32e2f8d684a7b846cf1db122",
+      "tree": "d05f7ee9d5ce5bd8ed32b59c945598e82bf96a11"
+    }
+  }
+}

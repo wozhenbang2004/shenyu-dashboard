@@ -1,0 +1,225 @@
+diff --git a/shenyu-client-rust/src/core.rs b/shenyu-client-rust/src/core.rs
+index 0ba9ce9500375ad37481b5801a19d175b0358851..a3a949dbbcf74a40cbe8e0f1bf92e7b62fdd82f3 100644
+--- a/shenyu-client-rust/src/core.rs
++++ b/shenyu-client-rust/src/core.rs
+@@ -224,14 +224,13 @@ impl ShenyuClient {
+             ("password", hashmap.get("password").unwrap().as_str()),
+         ];
+ 
+-        let result = Err(ShenYuError::new(500, "Can't get register token".to_string()).into());
+         for url in &self.register_token_servers {
+-            let res_data: Value = ureq::get(url)
+-                .query_pairs(params)
+-                .call()
+-                .or_any_status()
+-                .map_err(|e| Error::new(ErrorKind::Other, format!("{e}")))?
+-                .into_json()?;
++            let Ok(response) = ureq::get(url).query_pairs(params).call().or_any_status() else {
++                continue;
++            };
++            let Ok(res_data) = response.into_json::<Value>() else {
++                continue;
++            };
+             match res_data
+                 .get("data")
+                 .and_then(|data| data.get("token"))
+@@ -241,7 +240,7 @@ impl ShenyuClient {
+                 None => continue,
+             }
+         }
+-        result
++        Err(ShenYuError::new(500, "Can't get register token".to_string()).into())
+     }
+ 
+     /// Register uri.
+diff --git a/shenyu-client-rust/tests/token_failover.rs b/shenyu-client-rust/tests/token_failover.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..8efdef4336bc4a078fb9a4975f16b5b8eca880e3
+--- /dev/null
++++ b/shenyu-client-rust/tests/token_failover.rs
+@@ -0,0 +1,185 @@
++// Licensed to the Apache Software Foundation (ASF) under one
++// or more contributor license agreements.  See the NOTICE file
++// distributed with this work for additional information
++// regarding copyright ownership.  The ASF licenses this file
++// to you under the Apache License, Version 2.0 (the
++// "License"); you may not use this file except in compliance
++// with the License.  You may obtain a copy of the License at
++//
++//   http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing,
++// software distributed under the License is distributed on an
++// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++// KIND, either express or implied.  See the License for the
++// specific language governing permissions and limitations
++// under the License.
++
++use shenyu_client_rust::config::ShenYuConfig;
++use shenyu_client_rust::core::ShenyuClient;
++use shenyu_client_rust::model::UriInfo;
++use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
++use tokio::net::TcpListener;
++use tokio::sync::mpsc;
++
++#[derive(Debug)]
++struct Request {
++    line: String,
++    token: Option<String>,
++}
++
++async fn register_with_servers(responses: &[Option<&'static str>]) -> Vec<Vec<Request>> {
++    let mut addresses = Vec::new();
++    let mut servers = Vec::new();
++    let mut receivers = Vec::new();
++    for body in responses.iter().copied() {
++        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        addresses.push(format!("http://{}", listener.local_addr().unwrap()));
++        let (sender, receiver) = mpsc::unbounded_channel();
++        receivers.push(receiver);
++        servers.push(tokio::spawn(async move {
++            loop {
++                let (mut stream, _) = listener.accept().await.unwrap();
++                let mut reader = BufReader::new(&mut stream);
++                let mut line = String::new();
++                reader.read_line(&mut line).await.unwrap();
++                let mut token = None;
++                let mut content_length = 0;
++                loop {
++                    let mut header = String::new();
++                    reader.read_line(&mut header).await.unwrap();
++                    if header == "\r\n" {
++                        break;
++                    }
++                    let (name, value) = header.split_once(':').unwrap();
++                    if name.eq_ignore_ascii_case("X-Access-Token") {
++                        token = Some(value.trim().to_string());
++                    } else if name.eq_ignore_ascii_case("Content-Length") {
++                        content_length = value.trim().parse().unwrap();
++                    }
++                }
++                let mut request_body = vec![0; content_length];
++                reader.read_exact(&mut request_body).await.unwrap();
++                let is_login = line.starts_with("GET /platform/login?");
++                sender
++                    .send(Request {
++                        line: line.trim_end().to_string(),
++                        token,
++                    })
++                    .unwrap();
++                let response_body = if is_login {
++                    match body {
++                        Some(body) => body,
++                        None => continue,
++                    }
++                } else {
++                    "success"
++                };
++                let response = format!(
++                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
++                    response_body.len()
++                );
++                stream.write_all(response.as_bytes()).await.unwrap();
++            }
++        }));
++    }
++
++    let mut config =
++        ShenYuConfig::from_yaml_file(concat!(env!("CARGO_MANIFEST_DIR"), "/config.yml")).unwrap();
++    config.register.servers = addresses.join(",");
++    config
++        .register
++        .props
++        .insert("password".to_string(), "test-password".to_string());
++    tokio::task::spawn_blocking(move || {
++        let routes = [UriInfo {
++            path: "/health".to_string(),
++            rule_name: "/health".to_string(),
++            method_name: "get".to_string(),
++            service_name: None,
++        }];
++        let client = ShenyuClient::new(config, "failover-test", &routes, 9527).unwrap();
++        client.register().unwrap();
++    })
++    .await
++    .unwrap();
++
++    for server in servers {
++        server.abort();
++    }
++    receivers
++        .iter_mut()
++        .map(|receiver| std::iter::from_fn(|| receiver.try_recv().ok()).collect())
++        .collect()
++}
++
++fn assert_registration(requests: &[Request], token: Option<&str>) {
++    let registrations = requests
++        .iter()
++        .filter(|request| request.line.starts_with("POST "))
++        .collect::<Vec<_>>();
++    assert_eq!(registrations.len(), 3);
++    for (request, path) in registrations.iter().zip([
++        "/shenyu-client/register-metadata",
++        "/shenyu-client/register-uri",
++        "/shenyu-client/register-discoveryConfig",
++    ]) {
++        assert_eq!(request.line, format!("POST {path} HTTP/1.1"));
++        assert_eq!(request.token.as_deref(), token);
++    }
++}
++
++fn assert_login(requests: &[Request]) {
++    assert_eq!(
++        requests[0].line,
++        "GET /platform/login?userName=admin&password=test-password HTTP/1.1"
++    );
++}
++
++#[tokio::test]
++async fn register_falls_back_after_transport_error() {
++    let requests = register_with_servers(&[None, Some(r#"{"data":{"token":"next-token"}}"#)]).await;
++    assert_login(&requests[0]);
++    assert_login(&requests[1]);
++    for server_requests in &requests {
++        assert_registration(server_requests, Some("next-token"));
++    }
++}
++
++#[tokio::test]
++async fn register_falls_back_after_invalid_json() {
++    let requests = register_with_servers(&[
++        Some("service unavailable"),
++        Some(r#"{"data":{"token":"next-token"}}"#),
++    ])
++    .await;
++    assert_login(&requests[0]);
++    assert_login(&requests[1]);
++    for server_requests in &requests {
++        assert_registration(server_requests, Some("next-token"));
++    }
++}
++
++#[tokio::test]
++async fn register_preserves_success_and_exhaustion_behavior() {
++    let valid = Some(r#"{"data":{"token":"first-token"}}"#);
++    let requests = register_with_servers(&[valid, valid]).await;
++    assert_login(&requests[0]);
++    assert_eq!(requests[1].len(), 3);
++    for server_requests in &requests {
++        assert_registration(server_requests, Some("first-token"));
++    }
++
++    let requests = register_with_servers(&[Some(r#"{"data":null}"#), valid]).await;
++    assert_login(&requests[0]);
++    assert_login(&requests[1]);
++    for server_requests in &requests {
++        assert_registration(server_requests, Some("first-token"));
++    }
++
++    let requests = register_with_servers(&[None, Some("bad response")]).await;
++    for server_requests in &requests {
++        assert_login(server_requests);
++        assert_registration(server_requests, None);
++    }
++}
