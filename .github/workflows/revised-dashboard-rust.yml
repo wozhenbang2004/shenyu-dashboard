@@ -1,0 +1,178 @@
+name: ShenYu revised dashboard and Rust validation
+'on':
+  push:
+    branches:
+    - review-ci/dashboard-rust-20261203-*
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  dashboard:
+    name: Dashboard JSON / Node ${{ matrix.node }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node:
+        - 22.x
+        - 24.x
+    steps:
+    - name: Checkout CI control
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        path: control
+        persist-credentials: false
+    - name: Checkout exact dashboard base
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        path: source
+        persist-credentials: false
+        repository: apache/shenyu-dashboard
+        ref: ec6d9d644547c4453afc33a29f6f99d5d4fb88c7
+    - name: Apply final patch and verify source tree
+      run: python control/.ci/client-candidates/prepare.py --id dashboard-json --source
+        source --state candidate --output results/source.json
+      id: identity
+    - name: Set up Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ matrix.node }}
+    - name: Record runtime
+      run: 'python control/.ci/client-candidates/run_logged.py --log results/node-version.log
+        --cwd source -- node --version
+
+        python control/.ci/client-candidates/run_logged.py --log results/npm-version.log
+        --cwd source -- npm --version'
+    - name: Install locked dependencies
+      run: python control/.ci/client-candidates/run_logged.py --log results/npm-ci.log
+        --cwd source -- npm ci
+    - name: Run upstream coverage command
+      run: python control/.ci/client-candidates/run_logged.py --log results/test-coverage.log
+        --cwd source -- npm run test:coverage
+    - name: Run upstream lint
+      run: python control/.ci/client-candidates/run_logged.py --log results/lint.log
+        --cwd source -- npm run lint
+      if: ${{ matrix.node == '22.x' }}
+    - name: Run upstream build
+      run: python control/.ci/client-candidates/run_logged.py --log results/build.log
+        --cwd source -- npm run build --if-present
+    - name: Verify tested source tree
+      run: python control/.ci/client-candidates/prepare.py --id dashboard-json --source
+        source --state candidate --output results/source-end.json --verify-only
+      if: ${{ always() && steps.identity.outcome == 'success' }}
+    - name: Preserve logs and coverage
+      if: ${{ always() }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: dashboard-json-${{ matrix.node }}
+        path: 'results/
+
+          source/coverage/'
+        retention-days: 14
+  rust:
+    name: Rust fallback / ${{ matrix.rust }} / public register comparison
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - rust: stable
+          lock_file: rust-stable-Cargo.lock
+          lock_sha: 91ce405abeab27df814ee2d97db3bd25134b097717504ed0d632bb0c9685bb00
+        - rust: 1.71.0
+          lock_file: rust-1.71.0-Cargo.lock
+          lock_sha: 601546e662b45403635c57c49e88c1108fb517f7ef8566471242e5f0eb02b1da
+    env:
+      RUST_TEST_THREADS: '1'
+      CARGO_TERM_COLOR: never
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust-target
+    steps:
+    - name: Checkout CI control
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        path: control
+        persist-credentials: false
+    - name: Checkout Rust base for final candidate
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        path: source
+        persist-credentials: false
+        repository: apache/shenyu-client-rust
+        ref: f552acb4adea013b2fd6ded16e8bcc6dcf3059dc
+    - name: Checkout same Rust base for comparison
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        path: baseline
+        persist-credentials: false
+        repository: apache/shenyu-client-rust
+        ref: f552acb4adea013b2fd6ded16e8bcc6dcf3059dc
+    - name: Apply final candidate and baseline test-only patch
+      run: 'python control/.ci/client-candidates/prepare.py --id rust-token-failover
+        --source source --state candidate --output results/source.json
+
+        python control/.ci/client-candidates/prepare.py --id rust-baseline-final-tests
+        --source baseline --state candidate --output results/baseline.json'
+      id: identity
+    - name: Install selected Rust toolchain
+      run: 'rustup toolchain install ${{ matrix.rust }} --profile minimal --component
+        rustfmt
+
+        rustc +${{ matrix.rust }} -Vv
+
+        cargo +${{ matrix.rust }} -V'
+    - name: Use identical locked dependencies for the comparison
+      run: 'echo ''${{ matrix.lock_sha }}  control/.ci/client-candidates/${{ matrix.lock_file
+        }}'' | sha256sum --check
+
+        cp control/.ci/client-candidates/${{ matrix.lock_file }} source/Cargo.lock
+
+        cp control/.ci/client-candidates/${{ matrix.lock_file }} baseline/Cargo.lock
+
+        sha256sum source/Cargo.lock baseline/Cargo.lock'
+    - name: Verify expected baseline failure through public register
+      run: python control/.ci/client-candidates/expect_baseline_failure.py ${{ matrix.rust
+        }}
+    - name: Run the same public-entry regression on final candidate
+      run: python control/.ci/client-candidates/run_logged.py --log results/candidate-token-failover.log
+        --cwd source -- cargo +${{ matrix.rust }} test -p shenyu-client-rust --features
+        axum --locked --test token_failover -- --nocapture
+    - name: Check workspace formatting
+      run: python control/.ci/client-candidates/run_logged.py --log results/cargo-fmt.log
+        --cwd source -- cargo +${{ matrix.rust }} fmt --all -- --check
+      if: ${{ matrix.rust == 'stable' }}
+    - name: Run stable workspace all features; three external Admin cases excluded
+      run: python control/.ci/client-candidates/run_logged.py --log results/cargo-workspace.log
+        --cwd source -- cargo +stable test --workspace --all-features --locked --
+        --skip test_login --skip build_client
+      if: ${{ matrix.rust == 'stable' }}
+    - name: Run minimum-version affected library and Axum feature
+      run: python control/.ci/client-candidates/run_logged.py --log results/cargo-axum.log
+        --cwd source -- cargo +1.71.0 test -p shenyu-client-rust --features axum --locked
+        -- --skip test_login --skip build_client
+      if: ${{ matrix.rust == '1.71.0' }}
+    - name: Verify both tested source trees and locks
+      run: 'python control/.ci/client-candidates/prepare.py --id rust-token-failover
+        --source source --state candidate --output results/source-end.json --verify-only
+
+        python control/.ci/client-candidates/prepare.py --id rust-baseline-final-tests
+        --source baseline --state candidate --output results/baseline-end.json --verify-only
+
+        echo ''${{ matrix.lock_sha }}  source/Cargo.lock'' | sha256sum --check
+
+        echo ''${{ matrix.lock_sha }}  baseline/Cargo.lock'' | sha256sum --check'
+      if: ${{ always() && steps.identity.outcome == 'success' }}
+    - name: Preserve raw results and locks
+      if: ${{ always() }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: rust-failover-${{ matrix.rust }}
+        path: 'results/
+
+          source/Cargo.lock
+
+          baseline/Cargo.lock'
+        retention-days: 14
