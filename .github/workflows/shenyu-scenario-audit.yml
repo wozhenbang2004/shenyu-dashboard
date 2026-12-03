@@ -118,7 +118,18 @@ jobs:
           test "$(git rev-parse HEAD)" = "$ADMIN_SHA"
           mkdir -p ../results
           mvn --version | tee ../results/maven-version.log
-          mvn -B -ntp -Prelease -Dmaven.javadoc.skip=true -Drat.skip=true -Djacoco.skip=true -DskipITs -DskipTests package -pl ./shenyu-dist/shenyu-admin-dist -am 2>&1 | tee ../results/admin-build.log
+          cat > "$RUNNER_TEMP/scenario-maven.xml" <<'XML'
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                <mirrorOf>central</mirrorOf>
+              </mirror>
+            </mirrors>
+          </settings>
+          XML
+          mvn -s "$RUNNER_TEMP/scenario-maven.xml" -B -ntp -Prelease -Dmaven.javadoc.skip=true -Drat.skip=true -Djacoco.skip=true -DskipITs -DskipTests package -pl ./shenyu-dist/shenyu-admin-dist -am 2>&1 | tee ../results/admin-build.log
       - name: Install dependencies
         env:
           MYSQL_SERVICE_PORT: ${{ job.services.mysql.ports[3306] }}
@@ -150,7 +161,7 @@ jobs:
           tar -xzf "${archive[0]}" -C "$dir" --strip-components=1
           driver="$HOME/.m2/repository/com/mysql/mysql-connector-j/8.3.0/mysql-connector-j-8.3.0.jar"
           if [ ! -f "$driver" ]; then
-            mvn -B org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get -Dartifact=com.mysql:mysql-connector-j:8.3.0 -Dtransitive=false
+            mvn -s "$RUNNER_TEMP/scenario-maven.xml" -B org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get -Dartifact=com.mysql:mysql-connector-j:8.3.0 -Dtransitive=false
           fi
           cp "$driver" "$dir/lib/"
           schema=admin-source/db/init/mysql/schema.sql
