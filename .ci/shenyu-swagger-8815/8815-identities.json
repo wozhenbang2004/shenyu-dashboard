@@ -1,0 +1,13 @@
+{
+  "base": "29bc013f3a827e3b34ff66b1e4dce30f2ec71572",
+  "head_pr": "077770c8ad87f0cc324aec1c92ab736a99099c03",
+  "head_pr_merge_base": "fe09d226214d646c6f3c146cab05b2da2d7725a1",
+  "included_8848": "6681e875c7efbaf255c4164edb066f4514d103a3",
+  "baseline_tree": "0dc5984de14b9db2a19e3349c151f087406804c2",
+  "candidate_tree": "68782aa4a66c8cf506a585b35ef0a86cbb8df377",
+  "patch_sha256": "c51109812ea88082887a9dcd209b97057d3843e05420f8614e506b281cd2c707",
+  "changed_paths": [
+    "shenyu-admin/src/main/java/org/apache/shenyu/admin/service/impl/SwaggerImportServiceImpl.java",
+    "shenyu-admin/src/test/java/org/apache/shenyu/admin/service/impl/SwaggerImportServiceImplTest.java"
+  ]
+}
