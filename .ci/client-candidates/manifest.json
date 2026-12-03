@@ -1,0 +1,23 @@
+{
+  "prepared_utc": "2026-12-02T16:31:26.386391+00:00",
+  "candidates": {
+    "python-decorators": {
+      "repository": "apache/shenyu-client-python",
+      "base_sha": "293a9e692900606a8842bf1a6fdc872d59c8a3d2",
+      "head_sha": "1633ad873e91b1eea9ceea7a762bf8d505ad850d",
+      "language": "python",
+      "base_tree": "2581ab194f4fca5a336e895394bddc290b0ddc9c",
+      "candidate_tree": "1a42420b3f74de8c3e90cad5e6b1db865efe0327",
+      "patch": "patches/python-decorators.patch",
+      "patch_sha256": "ee1dc7c19614602a9182a1d92d166f847e2a8e7e3bfe20c136283c79ba6a6f82"
+    }
+  },
+  "runner": "ubuntu-22.04",
+  "scope": "isolated client candidate validation; no publishing",
+  "rust_skipped_tests": {
+    "test_login": 1,
+    "build_client": 2
+  },
+  "etcd_version": "3.5.4",
+  "etcd_topology": "single node"
+}

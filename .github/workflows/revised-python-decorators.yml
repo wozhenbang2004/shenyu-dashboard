@@ -1,0 +1,94 @@
+name: ShenYu revised Python decorator validation
+'on':
+  push:
+    branches:
+    - review-ci/python-decorators-20261203-*
+permissions:
+  contents: read
+concurrency:
+  group: isolated-pr-ci-${{ github.ref }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  python:
+    name: Python ${{ matrix.python }} / ${{ matrix.candidate }} / Ubuntu 22.04
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate:
+        - python-decorators
+        python:
+        - '3.7'
+        - '3.8'
+        - '3.9'
+        - '3.10'
+        include:
+        - candidate: python-decorators
+          repository: apache/shenyu-client-python
+          base: 293a9e692900606a8842bf1a6fdc872d59c8a3d2
+    steps:
+    - name: Checkout CI-only control commit
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        path: control
+        persist-credentials: false
+    - name: Checkout exact upstream base
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: ${{ matrix.repository }}
+        ref: ${{ matrix.base }}
+        path: source
+        persist-credentials: false
+    - name: Apply isolated patch and verify source tree
+      id: source_identity
+      run: python control/.ci/client-candidates/prepare.py --id ${{ matrix.candidate
+        }} --source source --state candidate --output results/source.json
+    - name: Set up Python
+      id: python
+      uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: ${{ matrix.python }}
+    - name: Record Python version
+      run: python control/.ci/client-candidates/run_logged.py --log results/python-version.log
+        --cwd source -- python -VV
+    - name: Install upstream test dependencies
+      run: 'python control/.ci/client-candidates/run_logged.py --log results/install-pip.log
+        --cwd source -- python -m pip install --upgrade pip
+
+        python control/.ci/client-candidates/run_logged.py --log results/install-pytest-cov.log
+        --cwd source -- python -m pip install pytest-cov
+
+        python control/.ci/client-candidates/run_logged.py --log results/install-requirements.log
+        --cwd source -- python -m pip install -r requirements.txt'
+    - name: Install decorator test requirements
+      if: ${{ matrix.candidate == 'python-decorators' }}
+      run: python control/.ci/client-candidates/run_logged.py --log results/install-flask.log
+        --cwd source -- python -m pip install -r test/requirements.txt
+    - name: Record resolved Python dependencies
+      run: python control/.ci/client-candidates/run_logged.py --log results/pip-freeze.log
+        --cwd source -- python -m pip freeze
+    - name: Run original pytest coverage command
+      run: python control/.ci/client-candidates/run_logged.py --log results/pytest.log
+        --cwd source -- pytest --cov=./ --cov-report=xml test
+    - name: Verify tested source tree
+      id: source_end
+      run: python control/.ci/client-candidates/prepare.py --id ${{ matrix.candidate
+        }} --source source --state candidate --output results/source-end.json --verify-only
+      if: ${{ always() && steps.source_identity.outcome == 'success' }}
+    - name: Preserve raw logs and source identities
+      if: ${{ always() }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: python-${{ matrix.candidate }}-${{ matrix.python }}-${{ github.run_attempt
+          }}
+        path: 'results/
+
+          source/coverage.xml
+
+          '
+        retention-days: 14
+        if-no-files-found: warn
