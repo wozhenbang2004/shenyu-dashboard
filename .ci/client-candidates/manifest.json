@@ -1,23 +1,33 @@
 {
   "candidates": {
-    "rust-token-failover": {
-      "repository": "apache/shenyu-client-rust",
-      "base_sha": "f552acb4adea013b2fd6ded16e8bcc6dcf3059dc",
-      "head_sha": "4ed8275d477da1e00b6e3be28a2efef1dfc6427c",
-      "base_tree": "9cd924654d541fd59d4404f72f7e16c95e4de641",
-      "candidate_tree": "883970fd453cf6617c3fa3e73e91026da2565464",
-      "patch": "patches/rust-token-failover.patch",
-      "patch_sha256": "39a846769e82739fdf5c5cb2a37dfe0219cc906ad059eff0dd29173d7ccf589b"
-    },
-    "rust-baseline-final-tests": {
+    "base-final-tests": {
       "repository": "apache/shenyu-client-rust",
       "base_sha": "f552acb4adea013b2fd6ded16e8bcc6dcf3059dc",
       "head_sha": "f552acb4adea013b2fd6ded16e8bcc6dcf3059dc",
       "base_tree": "9cd924654d541fd59d4404f72f7e16c95e4de641",
-      "candidate_tree": "e4ed36371c586c2eb2d02b8cfe18ed0dc215e1c5",
-      "patch": "patches/rust-baseline-final-tests.patch",
-      "patch_sha256": "75c0993cfeac32f4ec8b8f114ccf6bba4204294d2de40f00baab9cc2a293722b",
-      "source_variant": "Unmodified production base with final candidate integration test only; indexed tree, not a new candidate commit."
+      "candidate_tree": "54be6aea64ff25052f7295ea4c54db08b269212d",
+      "patch": "patches/rust09-base-final-tests.patch",
+      "patch_sha256": "f5c0e8602503345cb913a02881655bbd618a45054b569c61f58f0db941879768",
+      "source_variant": "Production source from base with identical final test module; indexed comparison tree, not a published candidate commit."
+    },
+    "superseded-final-tests": {
+      "repository": "apache/shenyu-client-rust",
+      "base_sha": "f552acb4adea013b2fd6ded16e8bcc6dcf3059dc",
+      "head_sha": "54d1a20f74c6ccc1a22ec64161aef1801b6551a1",
+      "base_tree": "9cd924654d541fd59d4404f72f7e16c95e4de641",
+      "candidate_tree": "977f8f612ca3133f4b24f43e3de9e3c618e6c6c9",
+      "patch": "patches/rust09-superseded-final-tests.patch",
+      "patch_sha256": "61809c406d3cb51148adafcc76db4f0ea74e52db4f4377c76613e1577a3c4887",
+      "source_variant": "Production source from superseded with identical final test module; indexed comparison tree, not a published candidate commit."
+    },
+    "final": {
+      "repository": "apache/shenyu-client-rust",
+      "base_sha": "f552acb4adea013b2fd6ded16e8bcc6dcf3059dc",
+      "head_sha": "b5d7c4d02c96935ace12146f14264eb8bf7d4d54",
+      "base_tree": "9cd924654d541fd59d4404f72f7e16c95e4de641",
+      "candidate_tree": "6e34aa036fcb1eb130342c719bc82a000dfa85d7",
+      "patch": "patches/rust09-final.patch",
+      "patch_sha256": "3658bb96c35dcc4a6edd84c34462d473ebed811e50a4425242d655f7e3ab1d64"
     }
   },
   "dependency_locks": {

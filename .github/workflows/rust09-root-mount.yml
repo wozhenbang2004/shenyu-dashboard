@@ -1,0 +1,103 @@
+name: ShenYu Axum root mount comparison
+'on':
+  push:
+    branches: ['review-ci/rust09-root-mount-20261203-*']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  rust:
+    name: Axum root mount / ${{ matrix.rust }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ['stable', '1.71.0']
+    env:
+      RUST_TEST_THREADS: '1'
+      CARGO_TERM_COLOR: never
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust-target-final
+    steps:
+      - name: Checkout CI control
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: control
+          persist-credentials: false
+      - name: Checkout final candidate base
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: source
+          persist-credentials: false
+          repository: apache/shenyu-client-rust
+          ref: f552acb4adea013b2fd6ded16e8bcc6dcf3059dc
+      - name: Checkout original production base
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: baseline
+          persist-credentials: false
+          repository: apache/shenyu-client-rust
+          ref: f552acb4adea013b2fd6ded16e8bcc6dcf3059dc
+      - name: Checkout superseded candidate base
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: superseded
+          persist-credentials: false
+          repository: apache/shenyu-client-rust
+          ref: f552acb4adea013b2fd6ded16e8bcc6dcf3059dc
+      - name: Apply and verify all three source variants
+        id: identity
+        run: |
+          python control/.ci/client-candidates/prepare.py --id final --source source --output results/final-source.json
+          python control/.ci/client-candidates/prepare.py --id base-final-tests --source baseline --output results/base-source.json
+          python control/.ci/client-candidates/prepare.py --id superseded-final-tests --source superseded --output results/superseded-source.json
+      - name: Install selected Rust toolchain
+        run: |
+          rustup toolchain install ${{ matrix.rust }} --profile minimal --component rustfmt
+          rustc +${{ matrix.rust }} -Vv
+          cargo +${{ matrix.rust }} -V
+      - name: Use identical dependencies for all source variants
+        env:
+          SELECTED_RUST: ${{ matrix.rust }}
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, shutil
+          from pathlib import Path
+          p = Path('control/.ci/client-candidates')
+          lock = json.loads((p / 'manifest.json').read_text())['dependency_locks'][os.environ['SELECTED_RUST']]
+          f = p / lock['file']
+          assert hashlib.sha256(f.read_bytes()).hexdigest() == lock['sha256']
+          for source in ['source', 'baseline', 'superseded']:
+              shutil.copyfile(f, Path(source) / 'Cargo.lock')
+          print(lock)
+          PY
+      - name: Verify original and superseded behavior with final tests
+        run: python control/.ci/client-candidates/check_rust09_comparisons.py ${{ matrix.rust }}
+      - name: Run final affected library and Axum tests
+        run: python control/.ci/client-candidates/run_logged.py --log results/final-axum.log --cwd source -- cargo +${{ matrix.rust }} test -p shenyu-client-rust --features axum --locked -- --skip test_login --skip build_client
+      - name: Check workspace formatting
+        if: ${{ matrix.rust == 'stable' }}
+        run: python control/.ci/client-candidates/run_logged.py --log results/cargo-fmt.log --cwd source -- cargo +stable fmt --all -- --check
+      - name: Run stable workspace all features excluding three existing Admin checks
+        if: ${{ matrix.rust == 'stable' }}
+        run: python control/.ci/client-candidates/run_logged.py --log results/cargo-workspace.log --cwd source -- cargo +stable test --workspace --all-features --locked -- --skip test_login --skip build_client
+      - name: Verify source identities after execution
+        if: ${{ always() && steps.identity.outcome == 'success' }}
+        run: |
+          python control/.ci/client-candidates/prepare.py --id final --source source --output results/final-source-end.json --verify-only
+          python control/.ci/client-candidates/prepare.py --id base-final-tests --source baseline --output results/base-source-end.json --verify-only
+          python control/.ci/client-candidates/prepare.py --id superseded-final-tests --source superseded --output results/superseded-source-end.json --verify-only
+          sha256sum source/Cargo.lock baseline/Cargo.lock superseded/Cargo.lock
+      - name: Preserve raw comparison results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rust09-root-mount-${{ matrix.rust }}
+          path: |
+            results/
+            source/Cargo.lock
+            baseline/Cargo.lock
+            superseded/Cargo.lock
+          retention-days: 14
