@@ -1,0 +1,203 @@
+name: ShenYu 09 native validation
+'on':
+  push:
+    branches:
+    - review-ci/rust09-native-20261203-r3
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  native:
+    name: Native ${{ matrix.channel }} ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 14
+      matrix:
+        include:
+        - target: x86_64-unknown-linux-gnu
+          os: ubuntu-latest
+          channel: stable
+          toolchain: stable
+        - target: x86_64-unknown-linux-gnu
+          os: ubuntu-latest
+          channel: nightly
+          toolchain: nightly
+        - target: x86_64-apple-darwin
+          os: macos-15-intel
+          channel: stable
+          toolchain: stable
+        - target: x86_64-apple-darwin
+          os: macos-15-intel
+          channel: nightly
+          toolchain: nightly
+        - target: aarch64-apple-darwin
+          os: macos-15
+          channel: stable
+          toolchain: stable
+        - target: aarch64-apple-darwin
+          os: macos-15
+          channel: nightly
+          toolchain: nightly
+        - target: x86_64-pc-windows-gnu
+          os: windows-latest
+          channel: stable
+          toolchain: stable
+        - target: x86_64-pc-windows-gnu
+          os: windows-latest
+          channel: nightly
+          toolchain: nightly
+        - target: i686-pc-windows-gnu
+          os: windows-latest
+          channel: stable
+          toolchain: stable-i686-pc-windows-gnu
+        - target: i686-pc-windows-gnu
+          os: windows-latest
+          channel: nightly
+          toolchain: nightly-i686-pc-windows-gnu
+        - target: x86_64-pc-windows-msvc
+          os: windows-latest
+          channel: stable
+          toolchain: stable
+        - target: x86_64-pc-windows-msvc
+          os: windows-latest
+          channel: nightly
+          toolchain: nightly
+        - target: i686-pc-windows-msvc
+          os: windows-latest
+          channel: stable
+          toolchain: stable
+        - target: i686-pc-windows-msvc
+          os: windows-latest
+          channel: nightly
+          toolchain: nightly
+    env:
+      CARGO_TERM_COLOR: never
+      RUST_TEST_THREADS: '1'
+      RUST_BACKTRACE: '1'
+    steps:
+    - name: Checkout control
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        path: control
+        persist-credentials: false
+    - name: Checkout source
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: apache/shenyu-client-rust
+        ref: f552acb4adea013b2fd6ded16e8bcc6dcf3059dc
+        path: source
+        persist-credentials: false
+    - name: Checkout baseline
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: apache/shenyu-client-rust
+        ref: f552acb4adea013b2fd6ded16e8bcc6dcf3059dc
+        path: baseline
+        persist-credentials: false
+    - name: Verify candidate and unchanged baseline
+      id: identity
+      run: 'python control/.ci/client-candidates/prepare.py --id final --source source --output results/candidate-source.json
+
+        python control/.ci/client-candidates/prepare.py --id final --state base --source baseline --output results/baseline-source.json'
+    - name: Install actual selected toolchain
+      id: rust
+      run: 'rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --target ${{
+        matrix.target }}
+
+        rustc +${{ matrix.toolchain }} -Vv
+
+        cargo +${{ matrix.toolchain }} -V'
+    - name: Use identical dependency lock
+      run: 'python - <<''PYLOCK''
+
+        from pathlib import Path
+
+        import hashlib,shutil
+
+        p=Path("control/.ci/client-candidates/rust-stable-Cargo.lock")
+
+        assert hashlib.sha256(p.read_bytes()).hexdigest()=="91ce405abeab27df814ee2d97db3bd25134b097717504ed0d632bb0c9685bb00"
+
+        for name in ["source","baseline"]: shutil.copy2(p,Path(name)/"Cargo.lock")
+
+        PYLOCK'
+    - name: Format
+      run: python control/.ci/client-candidates/run_logged.py --log results/fmt.log --cwd source -- cargo +${{ matrix.toolchain
+        }} fmt --all -- --check
+    - name: Set up Java
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: temurin
+    - name: Build and start upstream Admin Unix
+      if: ${{ runner.os != 'Windows' }}
+      run: python control/.ci/client-candidates/run_logged.py --log results/admin-build.log --cwd source -- sh .github/workflows/shenyu.sh
+      timeout-minutes: 20
+    - name: Build upstream Admin Windows
+      if: ${{ runner.os == 'Windows' }}
+      shell: cmd
+      run: python control/.ci/client-candidates/run_logged.py --log results/admin-build.log --cwd source -- cmd
+        /c .github\workflows\shenyu.bat
+      timeout-minutes: 20
+    - name: Record actual Admin revision
+      if: ${{ always() }}
+      run: "python - <<'PYADMIN'\nfrom pathlib import Path\nimport json,subprocess\nrecords=[]\nfor p in [Path.home()/'shenyu',Path('source/shenyu/shenyu-2.6.1')]:\n\
+        \ if p.exists():\n  run=subprocess.run(['git','-C',str(p),'rev-parse','HEAD'],capture_output=True,text=True)\n\
+        \  records.append({'directory':str(p),'git_head':run.stdout.strip() if run.returncode==0 else None,'windows_archive_tag':'v2.6.1'\
+        \ if 'shenyu-2.6.1' in str(p) else None})\nPath('results').mkdir(exist_ok=True)\nPath('results/admin-identity.json').write_text(json.dumps(records,indent=2)+'\\\
+        n');print(records)\nPYADMIN"
+    - name: Start upstream Admin Windows
+      if: ${{ runner.os == 'Windows' }}
+      shell: pwsh
+      run: 'cd source/shenyu/shenyu-2.6.1/shenyu-dist/shenyu-admin-dist/target
+
+        Expand-Archive -Path ''shenyu-admin-admin-bin.zip'' -DestinationPath ''./shenyu-admin-admin-bin''
+
+        cd shenyu-admin-admin-bin/shenyu-admin-admin-bin/bin
+
+        Start-Process -FilePath ''cmd.exe'' -ArgumentList ''/b /c ./start.bat'' -WindowStyle Hidden'
+    - name: Wait for actual Admin port
+      if: ${{ always() && steps.identity.outcome == 'success' }}
+      run: "python - <<'PYWAIT'\nimport socket,time,json\nfrom pathlib import Path\nstart=time.monotonic(); ready=False\n\
+        while time.monotonic()-start < 90:\n try:\n  with socket.create_connection(('127.0.0.1',9095),timeout=1):\
+        \ ready=True;break\n except OSError: time.sleep(2)\nr={'admin_port_ready':ready,'waited_seconds':time.monotonic()-start}\n\
+        Path('results/admin-readiness.json').write_text(json.dumps(r,indent=2)+'\\n');print(r)\nPYWAIT"
+    - name: Run all four native test profiles and both examples
+      if: ${{ always() && steps.identity.outcome == 'success' && steps.rust.outcome == 'success' }}
+      run: python control/.ci/client-candidates/run_rust09_native.py ${{ matrix.toolchain }} ${{ matrix.target }}
+    - name: Verify source identities after execution
+      if: ${{ always() && steps.identity.outcome == 'success' }}
+      run: 'python control/.ci/client-candidates/prepare.py --id final --source source --output results/candidate-source-end.json
+        --verify-only
+
+        python control/.ci/client-candidates/prepare.py --id final --state base --source baseline --output results/baseline-source-end.json
+        --verify-only
+
+        python - <<''PYHASH''
+
+        from pathlib import Path
+
+        import hashlib
+
+        for p in [Path("source/Cargo.lock"),Path("baseline/Cargo.lock")]:print(p,hashlib.sha256(p.read_bytes()).hexdigest())
+
+        PYHASH'
+    - name: Preserve raw evidence
+      if: ${{ always() }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: rust09-native-${{ matrix.channel }}-${{ matrix.target }}
+        path: 'results/
+
+          source/Cargo.lock
+
+          baseline/Cargo.lock
+
+          source/shenyu/shenyu-2.6.1/shenyu-dist/shenyu-admin-dist/target/**/*.log
+
+          ~/shenyu/shenyu-dist/shenyu-admin-dist/target/**/*.log'
+        retention-days: 14
