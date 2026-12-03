@@ -1,0 +1,15 @@
+{
+  "base": "78c67e96cc5fbb1ef2af8ac74c15a0268068b6d8",
+  "variants": {
+    "baseline": {
+      "patch": "13-test-only.patch",
+      "sha256": "ec7f282a91e9f1404fa522135f0840930fcfa66ef3397b687143aac4f2d209df",
+      "tree": "37d90d0880fd8ccbd98e83ef6ba38e8d680fdc0a"
+    },
+    "candidate": {
+      "patch": "13.patch",
+      "sha256": "df1da72ba23cdd764146c6589ad2f34c46fb24a0ebd999f0cd19a09b2f9c7b13",
+      "tree": "284b73caff798195b25ae037225eb88cb38779d6"
+    }
+  }
+}

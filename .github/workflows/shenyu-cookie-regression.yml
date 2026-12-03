@@ -1,0 +1,98 @@
+name: Verify all three Spring SDK Cookie regressions
+'on':
+  push:
+    branches:
+    - ci/shenyu-cookie-regression
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  CONTROL: .ci/shenyu-unsubmitted-r2
+  JAVA_SHA: 78c67e96cc5fbb1ef2af8ac74c15a0268068b6d8
+jobs:
+  cookies:
+    name: Spring Cookie / Java ${{ matrix.java }} / ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - java: '17'
+          variant: baseline
+        - java: '17'
+          variant: candidate
+        - java: '21'
+          variant: candidate
+    env:
+      VARIANT: ${{ matrix.variant }}
+      MODULE: shenyu-sdk/shenyu-sdk-spring
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        path: control
+        persist-credentials: false
+    - uses: actions/checkout@v4
+      with:
+        repository: apache/shenyu
+        ref: ${{ env.JAVA_SHA }}
+        path: source
+        persist-credentials: false
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: ${{ matrix.java }}
+        cache: maven
+        cache-dependency-path: source/**/pom.xml
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Exercise the three repository regressions and both HTTP transports
+      run: |
+        mkdir -p results
+        python -m pip install Flask==3.1.2 Werkzeug==3.1.3
+        python control/.ci/shenyu-cookie-regression/stage_source.py prepare 13 "$VARIANT" source | tee results/source-start.json
+        fixture="source/$MODULE/src/test/java/org/apache/shenyu/sdk/spring/cookie"
+        mkdir -p "$fixture"
+        cp "control/$CONTROL/CookiePreferencesScenarioTest.java" "$fixture/"
+        python -u "control/$CONTROL/preferences_flask.py" "$RUNNER_TEMP/flask.port" > results/flask.log 2>&1 &
+        flask_pid=$!
+        trap 'kill "$flask_pid" 2>/dev/null || true' EXIT
+        for i in {1..40}; do
+          test ! -s "$RUNNER_TEMP/flask.port" || break
+          sleep 0.25
+        done
+        test -s "$RUNNER_TEMP/flask.port"
+        port="$(cat "$RUNNER_TEMP/flask.port")"
+        cd source
+        java -version 2>&1 | tee ../results/java-version.log
+        settings="$GITHUB_WORKSPACE/control/$CONTROL/maven-settings.xml"
+        status=0
+        bash "../control/$CONTROL/with-maven-wrapper.sh" -s "$settings" -B -ntp -pl "$MODULE" -am test -Prelease \
+          -DskipRemoteResources=true -Djacoco.skip=true -Dtest=CookiePreferencesScenarioTest,CookieValueParameterProcessorTest,ShenyuClientMethodHandlerTest \
+          -Dsurefire.failIfNoSpecifiedTests=false "-Dscenario.port=$port" 2>&1 | tee ../results/maven-test.log || status=$?
+        cp "$MODULE"/target/cookies-*.txt ../results/
+        mkdir -p ../results/surefire
+        cp "$MODULE"/target/surefire-reports/TEST-*.xml ../results/surefire/
+        python ../control/.ci/shenyu-cookie-regression/verify_repository_cookie.py "$VARIANT" "$status" ../results/surefire | tee ../results/tests.json
+        python "../control/$CONTROL/verify_cookies.py" ../results "$VARIANT"
+        python ../control/.ci/shenyu-cookie-regression/stage_source.py verify 13 "$VARIANT" . | tee ../results/source-end.json
+    - name: Verify Java source quality and licenses
+      if: matrix.java == '17' && matrix.variant == 'candidate'
+      working-directory: source
+      run: |
+        git -c user.name='CI verification' -c user.email='ci-verification@users.noreply.github.com' commit -qm 'Verify Spring SDK cookie serialization'
+        jar="$RUNNER_TEMP/checkstyle-9.3-all.jar"
+        curl -fsSL --retry 3 https://github.com/checkstyle/checkstyle/releases/download/checkstyle-9.3/checkstyle-9.3-all.jar -o "$jar"
+        printf '%s  %s\n' 02ad3307e46059a7c4f8af6c5f61f477bc5fd910e56afb145c45904c95d213ac "$jar" | sha256sum --check --strict
+        python3 .github/scripts/check-new-code-quality.py --base "$JAVA_SHA" --mode enforce --checkstyle-jar "$jar" | tee ../results/checkstyle.log
+        grep -F '0 finding(s) on added lines in 1 changed file(s).' ../results/checkstyle.log
+        bash "../control/$CONTROL/with-maven-wrapper.sh" -s "$GITHUB_WORKSPACE/control/$CONTROL/maven-settings.xml" -B -ntp -pl "$MODULE" -am apache-rat:check -DskipRemoteResources=true 2>&1 | tee ../results/rat.log
+        git diff --exit-code
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: cookie-java-${{ matrix.java }}-${{ matrix.variant }}
+        path: results/
