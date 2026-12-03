@@ -1,0 +1,33 @@
+{
+  "candidates": {
+    "rust-token-failover": {
+      "repository": "apache/shenyu-client-rust",
+      "base_sha": "f552acb4adea013b2fd6ded16e8bcc6dcf3059dc",
+      "head_sha": "4ed8275d477da1e00b6e3be28a2efef1dfc6427c",
+      "base_tree": "9cd924654d541fd59d4404f72f7e16c95e4de641",
+      "candidate_tree": "883970fd453cf6617c3fa3e73e91026da2565464",
+      "patch": "patches/rust-token-failover.patch",
+      "patch_sha256": "39a846769e82739fdf5c5cb2a37dfe0219cc906ad059eff0dd29173d7ccf589b"
+    },
+    "rust-baseline-final-tests": {
+      "repository": "apache/shenyu-client-rust",
+      "base_sha": "f552acb4adea013b2fd6ded16e8bcc6dcf3059dc",
+      "head_sha": "f552acb4adea013b2fd6ded16e8bcc6dcf3059dc",
+      "base_tree": "9cd924654d541fd59d4404f72f7e16c95e4de641",
+      "candidate_tree": "e4ed36371c586c2eb2d02b8cfe18ed0dc215e1c5",
+      "patch": "patches/rust-baseline-final-tests.patch",
+      "patch_sha256": "75c0993cfeac32f4ec8b8f114ccf6bba4204294d2de40f00baab9cc2a293722b",
+      "source_variant": "Unmodified production base with final candidate integration test only; indexed tree, not a new candidate commit."
+    }
+  },
+  "dependency_locks": {
+    "stable": {
+      "file": "rust-stable-Cargo.lock",
+      "sha256": "91ce405abeab27df814ee2d97db3bd25134b097717504ed0d632bb0c9685bb00"
+    },
+    "1.71.0": {
+      "file": "rust-1.71.0-Cargo.lock",
+      "sha256": "601546e662b45403635c57c49e88c1108fb517f7ef8566471242e5f0eb02b1da"
+    }
+  }
+}
