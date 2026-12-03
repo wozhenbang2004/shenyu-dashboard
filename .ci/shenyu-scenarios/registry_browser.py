@@ -73,10 +73,10 @@ def database(sql, *params):
 
 
 def read_back(headers, prefix):
-    db = database(
+    db = list(database(
         "SELECT id, registry_id AS registryId, address FROM registry_config WHERE registry_id LIKE %s ORDER BY registry_id",
         prefix + "%",
-    )
+    ))
     result = call("GET", LIST, headers, params={"registryId": prefix, "currentPage": 1, "pageSize": 20})
     api = sorted(({k: entry[k] for k in ("id", "registryId", "address")} for entry in result["dataList"]),
                  key=lambda row: row["registryId"])
@@ -172,9 +172,13 @@ def exercise(browser, dist, user, headers, variant, action, offset):
         query.click()
         alpha_row = page.get_by_role("row").filter(has_text=alpha["registryId"])
         beta_row = page.get_by_role("row").filter(has_text=beta["registryId"])
+
+        def choose(row):
+            row.locator(".semi-checkbox-inner-display").click()
+            expect(row.get_by_role("checkbox")).to_be_checked()
+
         expect(alpha_row).to_be_visible()
-        alpha_row.locator(".semi-checkbox-inner-display").click()
-        expect(alpha_row.get_by_role("checkbox")).to_be_checked()
+        choose(alpha_row)
         if action == "query":
             registry_filter.fill(beta["registryId"])
             query.click()
@@ -196,25 +200,31 @@ def exercise(browser, dist, user, headers, variant, action, offset):
             assert result.value.status == 200
             assert result.value.json()["code"] == 200
 
-        if variant == "baseline":
+        if action == "query":
+            choose(beta_row)
             delete_and_wait()
-            assert [event["ids"] for event in observed if event["path"] == DELETE] == [[alpha["id"]]]
+            expect(beta_row).to_have_count(0)
+            after_confirm = read_back(headers, prefix)
+            assert after_confirm["mysql"] == ([] if variant == "baseline" else [alpha])
+            expected_ids = [[alpha["id"], beta["id"]]] if variant == "baseline" else [[beta["id"]]]
+            after_reselect = None
         else:
-            delete_selected()
-            expect(page.get_by_text("Please select data", exact=True)).to_be_visible()
-            assert not any(event["path"] == DELETE for event in observed)
-
-        after_confirm = read_back(headers, prefix)
-        assert after_confirm["mysql"] == ([beta] if variant == "baseline" else [alpha, beta])
-        beta_row.locator(".semi-checkbox-inner-display").click()
-        expect(beta_row.get_by_role("checkbox")).to_be_checked()
-        delete_and_wait()
-        expect(beta_row).to_have_count(0)
-        after_reselect = read_back(headers, prefix)
-        assert after_reselect["mysql"] == ([] if variant == "baseline" else [alpha])
-        assert [event["ids"] for event in observed if event["path"] == DELETE] == (
-            [[alpha["id"]], [beta["id"]]] if variant == "baseline" else [[beta["id"]]]
-        )
+            if variant == "baseline":
+                delete_and_wait()
+                assert [event["ids"] for event in observed if event["path"] == DELETE] == [[alpha["id"]]]
+            else:
+                delete_selected()
+                expect(page.get_by_text("Please select data", exact=True)).to_be_visible()
+                assert not any(event["path"] == DELETE for event in observed)
+            after_confirm = read_back(headers, prefix)
+            assert after_confirm["mysql"] == ([beta] if variant == "baseline" else [alpha, beta])
+            choose(beta_row)
+            delete_and_wait()
+            expect(beta_row).to_have_count(0)
+            after_reselect = read_back(headers, prefix)
+            assert after_reselect["mysql"] == ([] if variant == "baseline" else [alpha])
+            expected_ids = [[alpha["id"]], [beta["id"]]] if variant == "baseline" else [[beta["id"]]]
+        assert [event["ids"] for event in observed if event["path"] == DELETE] == expected_ids
         assert not errors, "an unexpected Dashboard error occurred"
 
     return {

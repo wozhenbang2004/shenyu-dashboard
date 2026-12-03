@@ -1,7 +1,7 @@
 name: Verify ShenYu user scenarios
 'on':
   push:
-    branches: [ci/shenyu-user-scenarios, ci/shenyu-user-scenarios-java]
+    branches: [ci/shenyu-user-scenarios, ci/shenyu-user-scenarios-java, ci/shenyu-user-scenarios-registry]
 permissions:
   contents: read
 defaults:
@@ -9,6 +9,7 @@ defaults:
     shell: bash
 jobs:
   sdk:
+    if: github.ref_name != 'ci/shenyu-user-scenarios-registry'
     name: Spring MVC query binding / ${{ matrix.variant }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -53,7 +54,7 @@ jobs:
             source/shenyu-sdk/shenyu-sdk-spring/target/surefire-reports/TEST-*.RealSpringMvcParamTest.xml
 
   registry:
-    if: github.ref_name == 'ci/shenyu-user-scenarios'
+    if: github.ref_name != 'ci/shenyu-user-scenarios-java'
     name: Dashboard Registry / Chromium + Admin + MySQL
     runs-on: ubuntu-24.04
     timeout-minutes: 30
