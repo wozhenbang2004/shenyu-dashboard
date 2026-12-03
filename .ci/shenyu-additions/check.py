@@ -40,8 +40,9 @@ def check_java(variant, report_dir, status):
     assert len(failures) == expected
     assert not any(item.find("error") is not None or item.find("skipped") is not None for item in cases)
     for item in failures:
-        assert "/items?q=null&sort=name" in item.attrib["message"]
-        assert "/items?limit=null" in item.attrib["message"]
+        detail = item.get("message", "") + "".join(item.itertext())
+        assert "expected: </items?sort=name> but was: </items?q=null&sort=name>" in detail
+        assert "expected: </items> but was: </items?limit=null>" in detail
     assert (int(status) == 0) == (variant == "candidate")
     return dict(
         regression_cases=len(cases), regression_failures=len(failures),
@@ -53,14 +54,16 @@ def check_java(variant, report_dir, status):
 def check_dashboard(variant, report_file, status):
     result = json.loads(Path(report_file).read_text())
     assert len(result["testResults"]) == 1
-    case = next(item for item in result["testResults"][0]["assertionResults"]
-                if item["title"] == "clears the previous selection when submitting a registry search")
-    expected = 0 if variant == "candidate" else 1
-    assert result["numFailedTests"] == expected and result["numPassedTests"] >= 9
+    cases = [item for item in result["testResults"][0]["assertionResults"]
+             if item["title"].startswith("clears selection after filter changes applied by")]
+    expected = 0 if variant == "candidate" else 2
+    assert len(cases) == 2
+    assert result["numFailedTests"] == expected and result["numPassedTests"] >= 10
     assert result["numPendingTests"] == 0 and result["numTotalTests"] == result["numPassedTests"] + expected
-    assert case["status"] == ("passed" if variant == "candidate" else "failed")
-    if variant == "baseline":
-        assert all(token in case["failureMessages"][0] for token in ("registry/delete", "row-a", "beta"))
+    for case in cases:
+        assert case["status"] == ("passed" if variant == "candidate" else "failed")
+        if variant == "baseline":
+            assert all(token in case["failureMessages"][0] for token in ("registry/delete", "row-a"))
     assert (int(status) == 0) == (variant == "candidate")
     return dict(executed=result["numTotalTests"], failed=expected)
 

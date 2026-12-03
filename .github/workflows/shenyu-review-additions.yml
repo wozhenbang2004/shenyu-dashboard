@@ -28,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: control
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -44,7 +45,7 @@ jobs:
       - name: Pin the pre-test source tree
         run: |
           mkdir -p results
-          python .ci/shenyu-additions/check.py prepare source "$BASE" "$PATCH" | tee results/source.json
+          python control/.ci/shenyu-additions/check.py prepare source "$BASE" "$PATCH" | tee results/source.json
       - name: Exercise the Spring client
         working-directory: source
         run: |
@@ -54,7 +55,7 @@ jobs:
           ./mvnw -B -ntp -pl "$MODULE" -am test -Prelease -DskipRemoteResources=true -Djacoco.skip=true "-Dtest=$TESTS" -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | tee ../results/test.log
           status=${PIPESTATUS[0]}
           set -e
-          python ../.ci/shenyu-additions/check.py java "$VARIANT" "$MODULE/target/surefire-reports" "$status" | tee ../results/tests.json
+          python ../control/.ci/shenyu-additions/check.py java "$VARIANT" "$MODULE/target/surefire-reports" "$status" | tee ../results/tests.json
       - name: Check added code and licenses
         if: matrix.java == '17' && matrix.variant == 'candidate'
         working-directory: source
@@ -66,7 +67,7 @@ jobs:
           ./mvnw -B -ntp -pl "$MODULE" -am apache-rat:check -DskipRemoteResources=true 2>&1 | tee ../results/rat.log
       - name: Verify the post-test source tree
         if: always()
-        run: python .ci/shenyu-additions/check.py verify source "$BASE" "$PATCH" | tee results/source-end.json
+        run: python control/.ci/shenyu-additions/check.py verify source "$BASE" "$PATCH" | tee results/source-end.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -93,6 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: control
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -108,7 +110,7 @@ jobs:
       - name: Pin the pre-test source tree
         run: |
           mkdir -p results
-          python .ci/shenyu-additions/check.py prepare source "$BASE" "$PATCH" | tee results/source.json
+          python control/.ci/shenyu-additions/check.py prepare source "$BASE" "$PATCH" | tee results/source.json
       - name: Test the Registry page
         working-directory: source
         run: |
@@ -119,7 +121,7 @@ jobs:
           npm run test:unit -- src/routes/System/Registry/List.test.js --json --outputFile=../results/jest.json 2>&1 | tee ../results/test.log
           status=${PIPESTATUS[0]}
           set -e
-          python ../.ci/shenyu-additions/check.py dashboard "$VARIANT" ../results/jest.json "$status" | tee ../results/tests.json
+          python ../control/.ci/shenyu-additions/check.py dashboard "$VARIANT" ../results/jest.json "$status" | tee ../results/tests.json
       - name: Run dashboard coverage and build
         if: matrix.variant == 'candidate'
         working-directory: source
@@ -132,7 +134,7 @@ jobs:
         run: npm run lint 2>&1 | tee ../results/lint.log
       - name: Verify the post-test source tree
         if: always()
-        run: python .ci/shenyu-additions/check.py verify source "$BASE" "$PATCH" | tee results/source-end.json
+        run: python control/.ci/shenyu-additions/check.py verify source "$BASE" "$PATCH" | tee results/source-end.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

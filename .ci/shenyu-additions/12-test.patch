@@ -1,17 +1,17 @@
 diff --git a/src/routes/System/Registry/List.test.js b/src/routes/System/Registry/List.test.js
-index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..41bee1cd07c4ea1178bf23eeb90725c076544c1f 100644
+index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..203c8d8bd9ebc6914682921d0911531d58a93e53 100644
 --- a/src/routes/System/Registry/List.test.js
 +++ b/src/routes/System/Registry/List.test.js
-@@ -63,16 +63,22 @@ const data = [
+@@ -63,16 +63,45 @@ const data = [
  function setup() {
    const dispatch = jest.fn();
    const ref = React.createRef();
 -  render(
-+  const page = (registryList, total) => (
++  const page = (registryList, total, latestQuery) => (
      <Registry
        ref={ref}
 -      registry={{ registryList: data, total: 40 }}
-+      registry={{ registryList, total }}
++      registry={{ registryList, total, latestQuery }}
        language="en-US"
        loading={false}
        dispatch={dispatch}
@@ -19,53 +19,107 @@ index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..41bee1cd07c4ea1178bf23eeb90725c0
 +    />
    );
 -  return { dispatch, ref };
-+  const view = render(page(data, 40));
-+  return {
-+    dispatch,
-+    ref,
-+    showResults: (registryList) =>
-+      view.rerender(page(registryList, registryList.length)),
++  const view = render(page(data, 40, null));
++  const showResults = (rows, total = rows.length) => {
++    const query = dispatch.mock.lastCall[0].payload;
++    view.rerender(page(rows, total, query));
 +  };
++  showResults(data, 40);
++  return { dispatch, ref, showResults };
++}
++
++const choose = (id) =>
++  fireEvent.click(
++    within(screen.getByText(id, { exact: true }).closest("tr")).getByRole(
++      "checkbox",
++    ),
++  );
++
++const confirmDeletion = () => {
++  fireEvent.click(
++    screen.getByRole("button", { name: "SHENYU.COMMON.DELETE.NAME" }),
++  );
++  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++};
++
++async function changePageSize() {
++  fireEvent.click(screen.getByText("Items per page: 12", { exact: true }));
++  const option = await screen.findByRole("option", {
++    name: /Items per page: 20$/,
++  });
++  fireEvent.click(option);
++  fireEvent.animationEnd(option.closest("[x-placement]"));
  }
  
  it("renders protocol and configuration fields without exposing a password", () => {
-@@ -137,6 +143,43 @@ it("confirms only selected registry row IDs", () => {
+@@ -120,15 +149,8 @@ it("looks up edit details using the row ID", () => {
+ 
+ it("confirms only selected registry row IDs", () => {
+   const { dispatch } = setup();
+-  fireEvent.click(
+-    within(screen.getByText("beta", { exact: true }).closest("tr")).getByRole(
+-      "checkbox",
+-    ),
+-  );
+-  fireEvent.click(
+-    screen.getByRole("button", { name: "SHENYU.COMMON.DELETE.NAME" }),
+-  );
+-  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++  choose("beta");
++  confirmDeletion();
+   expect(dispatch).toHaveBeenCalledWith(
+     expect.objectContaining({
+       type: "registry/delete",
+@@ -137,6 +159,56 @@ it("confirms only selected registry row IDs", () => {
    );
  });
  
-+it("clears the previous selection when submitting a registry search", () => {
-+  const { dispatch, showResults } = setup();
-+  const choose = (id) =>
-+    fireEvent.click(
-+      within(screen.getByText(id, { exact: true }).closest("tr")).getByRole(
-+        "checkbox",
++it.each([
++  [
++    "the Query button",
++    "SHENYU.REGISTRY.REGISTRY_ID",
++    "beta",
++    () =>
++      fireEvent.click(
++        screen.getByRole("button", { name: "SHENYU.SYSTEM.SEARCH" }),
 +      ),
++  ],
++  ["a page size change", "SHENYU.REGISTRY.ADDRESS", "8848", changePageSize],
++])(
++  "clears selection after filter changes applied by %s",
++  async (_action, filter, value, applyQuery) => {
++    const { dispatch, showResults } = setup();
++    choose("alpha");
++    fireEvent.change(screen.getByPlaceholderText(filter), {
++      target: { value },
++    });
++    await applyQuery();
++    showResults([data[1]]);
++    expect(screen.queryByText("alpha", { exact: true })).toBeNull();
++    dispatch.mockClear();
++    confirmDeletion();
++    expect(dispatch).not.toHaveBeenCalled();
++    choose("beta");
++    confirmDeletion();
++    expect(dispatch).toHaveBeenCalledWith(
++      expect.objectContaining({
++        type: "registry/delete",
++        payload: { list: ["row-b"] },
++      }),
 +    );
-+  const confirmDeletion = () => {
-+    fireEvent.click(
-+      screen.getByRole("button", { name: "SHENYU.COMMON.DELETE.NAME" }),
-+    );
-+    fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
-+  };
++  },
++);
 +
++it("keeps selected IDs when moving to another page with the same filters", () => {
++  const { dispatch, showResults } = setup();
 +  choose("alpha");
-+  fireEvent.change(screen.getByPlaceholderText("SHENYU.REGISTRY.REGISTRY_ID"), {
-+    target: { value: "beta" },
-+  });
-+  fireEvent.click(screen.getByRole("button", { name: "SHENYU.SYSTEM.SEARCH" }));
-+  showResults([data[1]]);
-+  expect(screen.queryByText("alpha", { exact: true })).toBeNull();
-+
-+  dispatch.mockClear();
-+  confirmDeletion();
-+  expect(dispatch).not.toHaveBeenCalled();
-+
-+  choose("beta");
++  fireEvent.click(screen.getByLabelText("Next"));
++  showResults([data[1]], 40);
 +  confirmDeletion();
 +  expect(dispatch).toHaveBeenCalledWith(
 +    expect.objectContaining({
 +      type: "registry/delete",
-+      payload: { list: ["row-b"] },
++      payload: { list: ["row-a"] },
 +    }),
 +  );
 +});
@@ -73,3 +127,17 @@ index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..41bee1cd07c4ea1178bf23eeb90725c0
  it("requests the next server page once", () => {
    const { dispatch } = setup();
    dispatch.mockClear();
+@@ -157,12 +229,7 @@ it("resets a size change to page one with one request", async () => {
+   fireEvent.click(screen.getByLabelText("Next"));
+   fireEvent.click(screen.getByLabelText("Next"));
+   dispatch.mockClear();
+-  fireEvent.click(screen.getByText("Items per page: 12", { exact: true }));
+-  const option = await screen.findByRole("option", {
+-    name: /Items per page: 20$/,
+-  });
+-  fireEvent.click(option);
+-  fireEvent.animationEnd(option.closest("[x-placement]"));
++  await changePageSize();
+   await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+   expect(dispatch).toHaveBeenCalledWith(
+     expect.objectContaining({

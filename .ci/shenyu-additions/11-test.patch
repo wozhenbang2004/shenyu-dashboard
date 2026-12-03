@@ -1,9 +1,9 @@
 diff --git a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/query/ShenyuClientOptionalRequestParamTest.java b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/query/ShenyuClientOptionalRequestParamTest.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..76497f55a3a012c0370704466d2091b12f59f0ed
+index 0000000000000000000000000000000000000000..cf50992a654a4440f5ccd6c4c944426b45e98346
 --- /dev/null
 +++ b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/query/ShenyuClientOptionalRequestParamTest.java
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,101 @@
 +/*
 + * Licensed to the Apache Software Foundation (ASF) under one or more
 + * contributor license agreements.  See the NOTICE file distributed with
@@ -30,6 +30,7 @@ index 0000000000000000000000000000000000000000..76497f55a3a012c0370704466d2091b1
 +import org.apache.shenyu.sdk.okhttp.OkHttpShenyuSdkClient;
 +import org.apache.shenyu.sdk.spring.EnableShenyuClients;
 +import org.apache.shenyu.sdk.spring.ShenyuClient;
++import org.apache.shenyu.sdk.spring.annotation.RequestParamParameterProcessor;
 +import org.apache.shenyu.sdk.spring.support.SpringMvcContract;
 +import org.junit.jupiter.params.ParameterizedTest;
 +import org.junit.jupiter.params.provider.ValueSource;
@@ -75,7 +76,7 @@ index 0000000000000000000000000000000000000000..76497f55a3a012c0370704466d2091b1
 +            config.setProps(new Properties());
 +            sdkClient.init(config, List.of(), null);
 +            context.getBeanFactory().registerSingleton("shenyuSdkClient", sdkClient);
-+            context.register(ClientConfiguration.class, SpringMvcContract.class);
++            context.register(ClientConfiguration.class, SpringMvcContract.class, RequestParamParameterProcessor.class);
 +            context.refresh();
 +            final ItemsClient client = context.getBean(ItemsClient.class);
 +            assertAll(

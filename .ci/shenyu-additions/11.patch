@@ -1,5 +1,5 @@
 diff --git a/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/annotation/RequestParamParameterProcessor.java b/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/annotation/RequestParamParameterProcessor.java
-index 74986e971880e7cb935d09ee74cd86a6ed0c378b..334f763dead50c4a02dcaab81048358c74cca32e 100644
+index 74986e971880e7cb935d09ee74cd86a6ed0c378b..72dd47251dd5cabbdc47af1bce57ae8e6f291ce9 100644
 --- a/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/annotation/RequestParamParameterProcessor.java
 +++ b/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/annotation/RequestParamParameterProcessor.java
 @@ -31,6 +31,7 @@ import org.apache.shenyu.sdk.core.common.RequestTemplate;
@@ -10,25 +10,22 @@ index 74986e971880e7cb935d09ee74cd86a6ed0c378b..334f763dead50c4a02dcaab81048358c
  import org.springframework.web.util.UriUtils;
  import org.springframework.web.multipart.MultipartFile;
  
-@@ -48,8 +49,11 @@ public class RequestParamParameterProcessor implements AnnotatedParameterProcess
- 
-     @Override
-     public boolean processArgument(final ShenyuRequest shenyuRequest, final Annotation annotation, final Object arg) {
--        RequestTemplate requestTemplate = shenyuRequest.getRequestTemplate();
-         RequestParam requestParam = ANNOTATION.cast(annotation);
-+        if (Objects.isNull(arg) && (!requestParam.required() || !ValueConstants.DEFAULT_NONE.equals(requestParam.defaultValue()))) {
-+            return true;
-+        }
-+        RequestTemplate requestTemplate = shenyuRequest.getRequestTemplate();
+@@ -53,6 +54,9 @@ public class RequestParamParameterProcessor implements AnnotatedParameterProcess
          String name = StringUtils.defaultIfBlank(requestParam.value(), requestParam.name());
          checkState(StringUtils.isNotBlank(name) || arg instanceof Map, "RequestParam.value() was empty on parameter %s#%s",
              requestTemplate.getMethod().getDeclaringClass().getSimpleName(), requestTemplate.getMethod().getName());
++        if (Objects.isNull(arg) && (!requestParam.required() || !ValueConstants.DEFAULT_NONE.equals(requestParam.defaultValue()))) {
++            return true;
++        }
+         StringBuilder urlResult = new StringBuilder(shenyuRequest.getUrl());
+         Map<Object, Object> params = Maps.newHashMap();
+         if (!(arg instanceof Map) && !(arg instanceof MultipartFile)) {
 diff --git a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/query/ShenyuClientOptionalRequestParamTest.java b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/query/ShenyuClientOptionalRequestParamTest.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..76497f55a3a012c0370704466d2091b12f59f0ed
+index 0000000000000000000000000000000000000000..cf50992a654a4440f5ccd6c4c944426b45e98346
 --- /dev/null
 +++ b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/query/ShenyuClientOptionalRequestParamTest.java
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,101 @@
 +/*
 + * Licensed to the Apache Software Foundation (ASF) under one or more
 + * contributor license agreements.  See the NOTICE file distributed with
@@ -55,6 +52,7 @@ index 0000000000000000000000000000000000000000..76497f55a3a012c0370704466d2091b1
 +import org.apache.shenyu.sdk.okhttp.OkHttpShenyuSdkClient;
 +import org.apache.shenyu.sdk.spring.EnableShenyuClients;
 +import org.apache.shenyu.sdk.spring.ShenyuClient;
++import org.apache.shenyu.sdk.spring.annotation.RequestParamParameterProcessor;
 +import org.apache.shenyu.sdk.spring.support.SpringMvcContract;
 +import org.junit.jupiter.params.ParameterizedTest;
 +import org.junit.jupiter.params.provider.ValueSource;
@@ -100,7 +98,7 @@ index 0000000000000000000000000000000000000000..76497f55a3a012c0370704466d2091b1
 +            config.setProps(new Properties());
 +            sdkClient.init(config, List.of(), null);
 +            context.getBeanFactory().registerSingleton("shenyuSdkClient", sdkClient);
-+            context.register(ClientConfiguration.class, SpringMvcContract.class);
++            context.register(ClientConfiguration.class, SpringMvcContract.class, RequestParamParameterProcessor.class);
 +            context.refresh();
 +            final ItemsClient client = context.getBean(ItemsClient.class);
 +            assertAll(
