@@ -25,7 +25,6 @@ jobs:
     env:
       VARIANT: ${{ matrix.variant }}
       MODULE: shenyu-sdk/shenyu-sdk-spring
-      MVNW_REPOURL: https://maven-central.storage-download.googleapis.com/maven2
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,7 +67,7 @@ jobs:
           cd source
           java -version 2>&1 | tee ../results/java-version.log
           settings="$GITHUB_WORKSPACE/control/$CONTROL/maven-settings.xml"
-          ./mvnw -s "$settings" -B -ntp -pl "$MODULE" -am test -Prelease -DskipRemoteResources=true -Djacoco.skip=true             -Dtest=CookiePreferencesScenarioTest,CookieValueParameterProcessorTest -Dsurefire.failIfNoSpecifiedTests=false             "-Dscenario.port=$port" "-Dscenario.expected=$expected" 2>&1 | tee ../results/maven-test.log
+          bash "../control/$CONTROL/with-maven-wrapper.sh" -s "$settings" -B -ntp -pl "$MODULE" -am test -Prelease -DskipRemoteResources=true -Djacoco.skip=true             -Dtest=CookiePreferencesScenarioTest,CookieValueParameterProcessorTest -Dsurefire.failIfNoSpecifiedTests=false             "-Dscenario.port=$port" "-Dscenario.expected=$expected" 2>&1 | tee ../results/maven-test.log
           cp "$MODULE"/target/cookies-*.txt ../results/
           cp "$MODULE"/target/surefire-reports/TEST-*Cookie*.xml ../results/
           for transport in apache okhttp; do
@@ -85,7 +84,7 @@ jobs:
           printf '%s  %s\n' 02ad3307e46059a7c4f8af6c5f61f477bc5fd910e56afb145c45904c95d213ac "$jar" | sha256sum --check --strict
           python3 .github/scripts/check-new-code-quality.py --base "$JAVA_SHA" --mode enforce --checkstyle-jar "$jar" | tee ../results/checkstyle.log
           rg -F '0 finding(s) on added lines in 1 changed file(s).' ../results/checkstyle.log
-          ./mvnw -s "$GITHUB_WORKSPACE/control/$CONTROL/maven-settings.xml" -B -ntp -pl "$MODULE" -am apache-rat:check -DskipRemoteResources=true 2>&1 | tee ../results/rat.log
+          bash "../control/$CONTROL/with-maven-wrapper.sh" -s "$GITHUB_WORKSPACE/control/$CONTROL/maven-settings.xml" -B -ntp -pl "$MODULE" -am apache-rat:check -DskipRemoteResources=true 2>&1 | tee ../results/rat.log
           git diff --exit-code
       - uses: actions/upload-artifact@v4
         if: always()
