@@ -1,0 +1,25 @@
+{
+  "base": "78c67e96cc5fbb1ef2af8ac74c15a0268068b6d8",
+  "variants": {
+    "baseline": {
+      "patch": "02-test-only.patch",
+      "sha256": "8019665f02f2746e80d9ec8e79e796005749a5dd29ca4426e1d80b4e7e0ddfef",
+      "tree": "f0fb9fe62b38e39da39d62bf45e5c0cbaeddea6c"
+    },
+    "prior": {
+      "patch": "02-prior-with-regression.patch",
+      "sha256": "53de25dce1132805e6bbf5d66efc43bfd6d4cf725584424e6807767d37eaaec2",
+      "tree": "17d485287425429685e14a5d11f66efd6f00152d"
+    },
+    "candidate": {
+      "patch": "02.patch",
+      "sha256": "b6fb39a6d5d1a8ff54d85b5992e146ea867852dab35216db5852d9e26242e71b",
+      "tree": "8c9d18c5ecb8fcfa1d532769658f02f35c64fe59"
+    },
+    "combined": {
+      "patch": "02-plus-13.patch",
+      "sha256": "24bb3f864ba562cdeded09bf2ef8fb581b4980edc7fa24961fc2896ed7cbbd71",
+      "tree": "ec4f7fdd468b63b6e5d9b1dcf32a464d45e002cb"
+    }
+  }
+}

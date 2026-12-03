@@ -1,0 +1,70 @@
+diff --git a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java
+index a6b35528db497c9de5998f24e4879db5d350e3c9..ff595198dcdcc5a3514f333ab4a39b17bdc2b0f8 100644
+--- a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java
++++ b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java
+@@ -40,6 +40,7 @@ import java.io.IOException;
+ import java.net.InetSocketAddress;
+ import java.nio.charset.StandardCharsets;
+ import java.util.Collections;
++import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Properties;
+@@ -81,6 +82,33 @@ class ShenyuClientHttpStatusTest {
+         });
+     }
+ 
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void preservesErasureForBoundedMethodReturn(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<?> items = context.getBean(StatusClient.class).boundedItems();
++            assertEquals(Map.of("name", "sample"), assertInstanceOf(LinkedHashMap.class, items.get(0)));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void preservesErasureForBoundedMethodArray(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<?>[] groups = context.getBean(StatusClient.class).boundedItemArray();
++            assertEquals(Map.of("name", "sample"), assertInstanceOf(LinkedHashMap.class, groups[0].get(0)));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void stillDecodesBoundedElementsInParameterizedResponse(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<? extends List<Item>> groups = context.getBean(StatusClient.class).boundedItemGroups();
++            assertEquals(new Item("sample"), groups.get(0).get(0));
++        });
++    }
++
+     @ParameterizedTest
+     @EnumSource(Transport.class)
+     void preservesStatusInFallbackFactoryCause(final Transport transport) throws Exception {
+@@ -164,6 +192,7 @@ class ShenyuClientHttpStatusTest {
+             serve(server, basePath + "/value", UNLISTED_SUCCESS);
+             serveBody(server, "/item", 200, "application/json", "{\"name\":\"sample\"}");
+             serveBody(server, "/items", 200, "application/json", "[{\"name\":\"sample\"}]");
++            serveBody(server, "/bounded-groups", 200, "application/json", "[[{\"name\":\"sample\"}]]");
+             serveBody(server, "/item-groups", 200, "application/json", "{\"group\":[{\"name\":\"sample\"}]}");
+             serve(server, "/timeout", ORIGIN_TIMEOUT);
+             serve(server, "/unavailable", 503);
+@@ -245,6 +274,15 @@ class ShenyuClientHttpStatusTest {
+         @GetMapping("/items")
+         List<Item> readItems();
+ 
++        @GetMapping("/items")
++        <T extends List<Item>> T boundedItems();
++
++        @GetMapping("/bounded-groups")
++        <T extends List<Item>> T[] boundedItemArray();
++
++        @GetMapping("/bounded-groups")
++        <T extends List<Item>> List<T> boundedItemGroups();
++
+         @GetMapping("/item-groups")
+         Map<String, List<Item>> readItemGroups();
+ 
