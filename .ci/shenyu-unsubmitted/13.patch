@@ -1,18 +1,19 @@
 diff --git a/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/annotation/CookieValueParameterProcessor.java b/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/annotation/CookieValueParameterProcessor.java
-index a05417b3b3b69181f5f46075c2b66e367804a549..5fb55c9a643c33d6abde3dd180f0b606cd42288f 100644
+index a05417b3b3b69181f5f46075c2b66e367804a549..530627b2d353aa3c2f8d1acf251bf0973feb4c0f 100644
 --- a/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/annotation/CookieValueParameterProcessor.java
 +++ b/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/annotation/CookieValueParameterProcessor.java
-@@ -55,7 +55,7 @@ public class CookieValueParameterProcessor implements AnnotatedParameterProcesso
+@@ -55,6 +55,9 @@ public class CookieValueParameterProcessor implements AnnotatedParameterProcesso
          Map<String, Collection<String>> headers = shenyuRequest.getHeaders();
          Collection<String> cookieExpression = new ArrayList<>(headers.getOrDefault(HttpHeaders.COOKIE, Collections.emptyList()));
          cookieExpression.add(String.format("%s=%s", name, arg));
--        headers.put(HttpHeaders.COOKIE, cookieExpression);
-+        headers.put(HttpHeaders.COOKIE, Collections.singletonList(String.join("; ", cookieExpression)));
++        String cookieHeader = String.join("; ", cookieExpression);
++        cookieExpression.clear();
++        cookieExpression.add(cookieHeader);
+         headers.put(HttpHeaders.COOKIE, cookieExpression);
          shenyuRequest.setHeaders(headers);
          return true;
-     }
 diff --git a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/annotation/CookieValueParameterProcessorTest.java b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/annotation/CookieValueParameterProcessorTest.java
-index 08de864db39d9d2b440a67d2287db16f122a5471..0b6c7b77129ce93f0c3ea9f11abdb9b0a5a73077 100644
+index 08de864db39d9d2b440a67d2287db16f122a5471..b1524e2f0f6a96d06ffed92cc3a00418c803932d 100644
 --- a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/annotation/CookieValueParameterProcessorTest.java
 +++ b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/annotation/CookieValueParameterProcessorTest.java
 @@ -20,7 +20,6 @@ package org.apache.shenyu.sdk.spring.annotation;
@@ -32,12 +33,13 @@ index 08de864db39d9d2b440a67d2287db16f122a5471..0b6c7b77129ce93f0c3ea9f11abdb9b0
      }
  
      @Test
-@@ -128,11 +127,11 @@ public class CookieValueParameterProcessorTest {
+@@ -128,11 +127,12 @@ public class CookieValueParameterProcessorTest {
  
          final ShenyuRequest first = RequestTemplate.from(template).request();
          processor.processArgument(first, cookie, "one");
 -        assertEquals(Arrays.asList("static=static", "session=one"), new ArrayList<>(first.getHeaders().get(HttpHeaders.COOKIE)));
 +        assertEquals(Collections.singletonList("static=static; session=one"), new ArrayList<>(first.getHeaders().get(HttpHeaders.COOKIE)));
++        first.getHeaders().get(HttpHeaders.COOKIE).clear();
  
          final ShenyuRequest second = RequestTemplate.from(template).request();
          processor.processArgument(second, cookie, "two");
