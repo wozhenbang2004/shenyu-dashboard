@@ -1,17 +1,26 @@
 diff --git a/src/routes/System/Registry/List.test.js b/src/routes/System/Registry/List.test.js
-index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..203c8d8bd9ebc6914682921d0911531d58a93e53 100644
+index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..7cad1b44515a8deec695b992942a7b4c1300b977 100644
 --- a/src/routes/System/Registry/List.test.js
 +++ b/src/routes/System/Registry/List.test.js
-@@ -63,16 +63,45 @@ const data = [
+@@ -25,6 +25,7 @@ import {
+   waitFor,
+ } from "@testing-library/react";
+ import Registry from "./index";
++import registryModel from "../../../models/registry";
+ 
+ jest.mock("react-redux", () => ({ connect: () => (Component) => Component }));
+ jest.mock(
+@@ -63,16 +64,55 @@ const data = [
  function setup() {
    const dispatch = jest.fn();
    const ref = React.createRef();
 -  render(
-+  const page = (registryList, total, latestQuery) => (
++  let registry = registryModel.state;
++  const page = () => (
      <Registry
        ref={ref}
 -      registry={{ registryList: data, total: 40 }}
-+      registry={{ registryList, total, latestQuery }}
++      registry={registry}
        language="en-US"
        loading={false}
        dispatch={dispatch}
@@ -19,13 +28,22 @@ index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..203c8d8bd9ebc6914682921d0911531d
 +    />
    );
 -  return { dispatch, ref };
-+  const view = render(page(data, 40, null));
++  const view = render(page());
++  const startQuery = () => {
++    registry = registryModel.reducers.startQuery(registry, {
++      payload: dispatch.mock.lastCall[0].payload,
++    });
++    view.rerender(page());
++  };
 +  const showResults = (rows, total = rows.length) => {
-+    const query = dispatch.mock.lastCall[0].payload;
-+    view.rerender(page(rows, total, query));
++    startQuery();
++    registry = registryModel.reducers.saveRegistryList(registry, {
++      payload: { dataList: rows, total, appliedQuery: registry.latestQuery },
++    });
++    view.rerender(page());
 +  };
 +  showResults(data, 40);
-+  return { dispatch, ref, showResults };
++  return { dispatch, ref, startQuery, showResults };
 +}
 +
 +const choose = (id) =>
@@ -52,7 +70,7 @@ index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..203c8d8bd9ebc6914682921d0911531d
  }
  
  it("renders protocol and configuration fields without exposing a password", () => {
-@@ -120,15 +149,8 @@ it("looks up edit details using the row ID", () => {
+@@ -120,15 +160,8 @@ it("looks up edit details using the row ID", () => {
  
  it("confirms only selected registry row IDs", () => {
    const { dispatch } = setup();
@@ -70,7 +88,7 @@ index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..203c8d8bd9ebc6914682921d0911531d
    expect(dispatch).toHaveBeenCalledWith(
      expect.objectContaining({
        type: "registry/delete",
-@@ -137,6 +159,56 @@ it("confirms only selected registry row IDs", () => {
+@@ -137,6 +170,73 @@ it("confirms only selected registry row IDs", () => {
    );
  });
  
@@ -124,10 +142,27 @@ index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..203c8d8bd9ebc6914682921d0911531d
 +  );
 +});
 +
++it("clears selection after filter changes applied by a successful search retry", () => {
++  const { dispatch, startQuery, showResults } = setup();
++  const query = screen.getByRole("button", { name: "SHENYU.SYSTEM.SEARCH" });
++  fireEvent.change(screen.getByPlaceholderText("SHENYU.REGISTRY.REGISTRY_ID"), {
++    target: { value: "beta" },
++  });
++  fireEvent.click(query);
++  startQuery();
++  choose("alpha");
++  fireEvent.click(query);
++  showResults([data[1]]);
++  expect(screen.queryByText("alpha", { exact: true })).toBeNull();
++  dispatch.mockClear();
++  confirmDeletion();
++  expect(dispatch).not.toHaveBeenCalled();
++});
++
  it("requests the next server page once", () => {
    const { dispatch } = setup();
    dispatch.mockClear();
-@@ -157,12 +229,7 @@ it("resets a size change to page one with one request", async () => {
+@@ -157,12 +257,7 @@ it("resets a size change to page one with one request", async () => {
    fireEvent.click(screen.getByLabelText("Next"));
    fireEvent.click(screen.getByLabelText("Next"));
    dispatch.mockClear();

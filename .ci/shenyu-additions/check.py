@@ -44,10 +44,11 @@ def check_java(variant, report_dir, status):
         assert "expected: </items?sort=name> but was: </items?q=null&sort=name>" in detail
         assert "expected: </items> but was: </items?limit=null>" in detail
     assert (int(status) == 0) == (variant == "candidate")
+    reported = sum(int(item.attrib["tests"]) for item in reports)
+    skipped = sum(int(item.attrib["skipped"]) for item in reports)
     return dict(
         regression_cases=len(cases), regression_failures=len(failures),
-        suites=len(reports), executed=sum(int(item.attrib["tests"]) for item in reports),
-        skipped=sum(int(item.attrib["skipped"]) for item in reports),
+        suites=len(reports), reported=reported, executed=reported - skipped, skipped=skipped,
     )
 
 
@@ -56,8 +57,8 @@ def check_dashboard(variant, report_file, status):
     assert len(result["testResults"]) == 1
     cases = [item for item in result["testResults"][0]["assertionResults"]
              if item["title"].startswith("clears selection after filter changes applied by")]
-    expected = 0 if variant == "candidate" else 2
-    assert len(cases) == 2
+    expected = 0 if variant == "candidate" else 3
+    assert len(cases) == 3
     assert result["numFailedTests"] == expected and result["numPassedTests"] >= 10
     assert result["numPendingTests"] == 0 and result["numTotalTests"] == result["numPassedTests"] + expected
     for case in cases:
