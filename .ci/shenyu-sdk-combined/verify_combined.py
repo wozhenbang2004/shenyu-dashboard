@@ -18,6 +18,7 @@ assert results["ShenyuClientMethodHandlerTest"]["tests"] == 11
 assert results["ShenyuClientMethodHandlerTest"]["skipped"] == 1
 assert results["CookiePreferencesScenarioTest"]["tests"] == 2
 assert results["CookiePreferencesScenarioTest"]["skipped"] == 0
-assert len(results) >= 15
+assert results["CookieValueParameterProcessorTest"]["tests"] == 6
+assert results["RequestHeaderParameterProcessorTest"]["tests"] == 6
 totals = {field: sum(row[field] for row in results.values()) for field in ("tests", "errors", "failures", "skipped")}
 print(json.dumps({"suites": results, "totals": totals}, indent=2))
