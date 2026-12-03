@@ -1,0 +1,88 @@
+diff --git a/src/routes/System/Registry/List.test.js b/src/routes/System/Registry/List.test.js
+index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..41bee1cd07c4ea1178bf23eeb90725c076544c1f 100644
+--- a/src/routes/System/Registry/List.test.js
++++ b/src/routes/System/Registry/List.test.js
+@@ -63,16 +63,22 @@ const data = [
+ function setup() {
+   const dispatch = jest.fn();
+   const ref = React.createRef();
+-  render(
++  const page = (registryList, total) => (
+     <Registry
+       ref={ref}
+-      registry={{ registryList: data, total: 40 }}
++      registry={{ registryList, total }}
+       language="en-US"
+       loading={false}
+       dispatch={dispatch}
+-    />,
++    />
+   );
+-  return { dispatch, ref };
++  const view = render(page(data, 40));
++  return {
++    dispatch,
++    ref,
++    showResults: (registryList) =>
++      view.rerender(page(registryList, registryList.length)),
++  };
+ }
+ 
+ it("renders protocol and configuration fields without exposing a password", () => {
+@@ -137,6 +143,43 @@ it("confirms only selected registry row IDs", () => {
+   );
+ });
+ 
++it("clears the previous selection when submitting a registry search", () => {
++  const { dispatch, showResults } = setup();
++  const choose = (id) =>
++    fireEvent.click(
++      within(screen.getByText(id, { exact: true }).closest("tr")).getByRole(
++        "checkbox",
++      ),
++    );
++  const confirmDeletion = () => {
++    fireEvent.click(
++      screen.getByRole("button", { name: "SHENYU.COMMON.DELETE.NAME" }),
++    );
++    fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++  };
++
++  choose("alpha");
++  fireEvent.change(screen.getByPlaceholderText("SHENYU.REGISTRY.REGISTRY_ID"), {
++    target: { value: "beta" },
++  });
++  fireEvent.click(screen.getByRole("button", { name: "SHENYU.SYSTEM.SEARCH" }));
++  showResults([data[1]]);
++  expect(screen.queryByText("alpha", { exact: true })).toBeNull();
++
++  dispatch.mockClear();
++  confirmDeletion();
++  expect(dispatch).not.toHaveBeenCalled();
++
++  choose("beta");
++  confirmDeletion();
++  expect(dispatch).toHaveBeenCalledWith(
++    expect.objectContaining({
++      type: "registry/delete",
++      payload: { list: ["row-b"] },
++    }),
++  );
++});
++
+ it("requests the next server page once", () => {
+   const { dispatch } = setup();
+   dispatch.mockClear();
+diff --git a/src/routes/System/Registry/index.js b/src/routes/System/Registry/index.js
+index 1fff433128b6def63fc99ac061099b494be91b4e..da70b69008a61ea71217ab88582f1abc5682875f 100755
+--- a/src/routes/System/Registry/index.js
++++ b/src/routes/System/Registry/index.js
+@@ -113,7 +113,7 @@ export default class Registry extends Component {
+   };
+ 
+   searchClick = () => {
+-    this.setState({ currentPage: 1 }, this.query);
++    this.setState({ currentPage: 1, selectedRowKeys: [] }, this.query);
+   };
+ 
+   editClick = (record) => {

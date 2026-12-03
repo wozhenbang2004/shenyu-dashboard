@@ -1,0 +1,140 @@
+name: Validate two ShenYu review additions
+'on':
+  push:
+    branches: [ci/shenyu-review-additions]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  java:
+    name: Spring SDK / JDK ${{ matrix.java }} / ${{ matrix.variant }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { java: '17', variant: 'baseline', patch: '11-test', tests: 'ShenyuClientOptionalRequestParamTest' }
+          - { java: '17', variant: 'candidate', patch: '11', tests: 'org.apache.shenyu.sdk.**.*Test' }
+          - { java: '21', variant: 'candidate', patch: '11', tests: 'org.apache.shenyu.sdk.**.*Test' }
+    env:
+      BASE: 29bc013f3a827e3b34ff66b1e4dce30f2ec71572
+      MODULE: shenyu-sdk/shenyu-sdk-spring
+      VARIANT: ${{ matrix.variant }}
+      TESTS: ${{ matrix.tests }}
+      PATCH: ${{ matrix.patch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu
+          ref: ${{ env.BASE }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+          cache-dependency-path: source/**/pom.xml
+      - name: Pin the pre-test source tree
+        run: |
+          mkdir -p results
+          python .ci/shenyu-additions/check.py prepare source "$BASE" "$PATCH" | tee results/source.json
+      - name: Exercise the Spring client
+        working-directory: source
+        run: |
+          java -version 2>&1 | tee ../results/java-version.txt
+          bash .github/scripts/ensure-maven-wrapper.sh
+          set +e
+          ./mvnw -B -ntp -pl "$MODULE" -am test -Prelease -DskipRemoteResources=true -Djacoco.skip=true "-Dtest=$TESTS" -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | tee ../results/test.log
+          status=${PIPESTATUS[0]}
+          set -e
+          python ../.ci/shenyu-additions/check.py java "$VARIANT" "$MODULE/target/surefire-reports" "$status" | tee ../results/tests.json
+      - name: Check added code and licenses
+        if: matrix.java == '17' && matrix.variant == 'candidate'
+        working-directory: source
+        run: |
+          git -c user.name='CI verification' -c user.email='ci-verification@users.noreply.github.com' commit -qm 'Verify optional query parameters'
+          curl --fail --silent --show-error --location --retry 3 https://github.com/checkstyle/checkstyle/releases/download/checkstyle-9.3/checkstyle-9.3-all.jar -o "$RUNNER_TEMP/checkstyle.jar"
+          python3 .github/scripts/check-new-code-quality.py --base "$BASE" --checkstyle-jar "$RUNNER_TEMP/checkstyle.jar" | tee ../results/added-line-quality.log
+          python3 -c 'import re; from pathlib import Path; assert re.search(r"0 finding\(s\) on added lines in [1-9]\d* changed file\(s\)\.", Path("../results/added-line-quality.log").read_text())'
+          ./mvnw -B -ntp -pl "$MODULE" -am apache-rat:check -DskipRemoteResources=true 2>&1 | tee ../results/rat.log
+      - name: Verify the post-test source tree
+        if: always()
+        run: python .ci/shenyu-additions/check.py verify source "$BASE" "$PATCH" | tee results/source-end.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: java-${{ matrix.java }}-${{ matrix.variant }}
+          path: |
+            results/
+            source/shenyu-sdk/shenyu-sdk-spring/target/surefire-reports/TEST-*.xml
+
+  dashboard:
+    name: Dashboard / Node ${{ matrix.node }} / ${{ matrix.variant }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { node: '22.x', variant: 'baseline', patch: '12-test' }
+          - { node: '22.x', variant: 'candidate', patch: '12' }
+          - { node: '24.x', variant: 'candidate', patch: '12' }
+    env:
+      BASE: ec6d9d644547c4453afc33a29f6f99d5d4fb88c7
+      VARIANT: ${{ matrix.variant }}
+      PATCH: ${{ matrix.patch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu-dashboard
+          ref: ${{ env.BASE }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+      - name: Pin the pre-test source tree
+        run: |
+          mkdir -p results
+          python .ci/shenyu-additions/check.py prepare source "$BASE" "$PATCH" | tee results/source.json
+      - name: Test the Registry page
+        working-directory: source
+        run: |
+          node -v | tee ../results/node-version.txt
+          npm -v | tee ../results/npm-version.txt
+          npm ci --no-audit --no-fund
+          set +e
+          npm run test:unit -- src/routes/System/Registry/List.test.js --json --outputFile=../results/jest.json 2>&1 | tee ../results/test.log
+          status=${PIPESTATUS[0]}
+          set -e
+          python ../.ci/shenyu-additions/check.py dashboard "$VARIANT" ../results/jest.json "$status" | tee ../results/tests.json
+      - name: Run dashboard coverage and build
+        if: matrix.variant == 'candidate'
+        working-directory: source
+        run: |
+          npm run test:coverage -- --json --outputFile=../results/coverage-tests.json 2>&1 | tee ../results/coverage.log
+          npm run build 2>&1 | tee ../results/build.log
+      - name: Run lint
+        if: matrix.node == '22.x' && matrix.variant == 'candidate'
+        working-directory: source
+        run: npm run lint 2>&1 | tee ../results/lint.log
+      - name: Verify the post-test source tree
+        if: always()
+        run: python .ci/shenyu-additions/check.py verify source "$BASE" "$PATCH" | tee results/source-end.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dashboard-${{ matrix.node }}-${{ matrix.variant }}
+          path: results/
