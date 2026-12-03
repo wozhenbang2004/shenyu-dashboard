@@ -1,0 +1,137 @@
+name: Validate ShenYu SDK review candidates
+'on':
+  push:
+    branches: [ci/shenyu-six-review]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  java:
+    name: Java ${{ matrix.java }} / ${{ matrix.variant }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { java: '17', variant: '02', tests: 'org.apache.shenyu.sdk.**.*Test' }
+          - { java: '21', variant: '02', tests: 'org.apache.shenyu.sdk.**.*Test' }
+          - { java: '17', variant: '02-upstream-control', tests: 'ShenyuClientHttpStatusTest,ShenyuClientMethodHandlerTest#preservesErasedReturnTypeWithPublicConstructor' }
+          - { java: '17', variant: '02-r4-control', tests: 'ShenyuClientMethodHandlerTest#preservesErasedReturnTypeWithPublicConstructor' }
+    env:
+      VARIANT: ${{ matrix.variant }}
+      TEST_SELECTION: ${{ matrix.tests }}
+      SDK_BASE: 29bc013f3a827e3b34ff66b1e4dce30f2ec71572
+      SDK_MODULE: shenyu-sdk/shenyu-sdk-spring
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu
+          ref: ${{ env.SDK_BASE }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+          cache-dependency-path: source/**/pom.xml
+      - name: Apply reviewed source or baseline controls
+        run: |
+          mkdir -p results
+          python .ci/shenyu-six/check.py prepare "$VARIANT" source | tee results/source.json
+      - name: Execute SDK tests
+        working-directory: source
+        run: |
+          java -version
+          bash .github/scripts/ensure-maven-wrapper.sh
+          set +e
+          ./mvnw -B -ntp -pl "$SDK_MODULE" -am test -Prelease -DskipRemoteResources=true -Djacoco.skip=true "-Dtest=$TEST_SELECTION" -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | tee ../results/maven-test.log
+          status=${PIPESTATUS[0]}
+          set -e
+          python ../.ci/shenyu-six/check.py java "$VARIANT" . "$status"
+      - name: Verify added code and reactor licenses
+        if: matrix.variant == '02' && matrix.java == '17'
+        working-directory: source
+        run: |
+          git -c user.name='CI verification' -c user.email='ci-verification@users.noreply.github.com' commit -qm 'Validate the staged patch'
+          curl --fail --silent --show-error --location --retry 3 https://github.com/checkstyle/checkstyle/releases/download/checkstyle-9.3/checkstyle-9.3-all.jar -o "$RUNNER_TEMP/checkstyle.jar"
+          python3 .github/scripts/check-new-code-quality.py --base "$SDK_BASE" --checkstyle-jar "$RUNNER_TEMP/checkstyle.jar" | tee ../results/added-line-quality.log
+          python3 -c 'import re; from pathlib import Path; assert re.search(r"0 finding\(s\) on added lines in [1-9]\d* changed file\(s\)\.", Path("../results/added-line-quality.log").read_text())'
+          ./mvnw -B -ntp -pl "$SDK_MODULE" -am apache-rat:check -DskipRemoteResources=true 2>&1 | tee ../results/rat.log
+      - name: Verify tested tree
+        if: always()
+        run: python .ci/shenyu-six/check.py verify "$VARIANT" source | tee results/source-end.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: java-${{ matrix.java }}-${{ matrix.variant }}
+          path: |
+            results/
+            source/shenyu-sdk/shenyu-sdk-spring/target/surefire-reports/TEST-*.xml
+
+  python:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.7', '3.8', '3.9', '3.10']
+    env:
+      PYTHON_BASE: 293a9e692900606a8842bf1a6fdc872d59c8a3d2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu-client-python
+          ref: ${{ env.PYTHON_BASE }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Apply decorator patch and install test dependencies
+        run: |
+          mkdir -p results
+          python .ci/shenyu-six/check.py prepare 07 source | tee results/source-07.json
+          python -m pip install pytest-cov -r source/requirements.txt -r source/test/requirements.txt
+          python -VV
+          python -m pip freeze > results/requirements-resolved.txt
+      - name: Execute the decorator candidate suite
+        working-directory: source
+        run: |
+          set +e
+          pytest --cov=./ --cov-report=xml --junitxml=../results/07.xml test | tee ../results/07.log
+          status=${PIPESTATUS[0]}
+          set -e
+          python ../.ci/shenyu-six/check.py python 07 ../results/07.xml "$status"
+          python ../.ci/shenyu-six/check.py verify 07 . | tee ../results/source-07-end.json
+      - name: Execute baseline and combined suites
+        if: matrix.python == '3.10'
+        run: |
+          for variant in 07-upstream-control '06+07'; do
+            git -C source worktree add --detach "$GITHUB_WORKSPACE/$variant" "$PYTHON_BASE"
+            python .ci/shenyu-six/check.py prepare "$variant" "$variant" | tee "results/source-$variant.json"
+            pushd "$variant"
+            set +e
+            pytest --cov=./ --cov-report=xml "--junitxml=../results/$variant.xml" test | tee "../results/$variant.log"
+            status=${PIPESTATUS[0]}
+            set -e
+            popd
+            python .ci/shenyu-six/check.py python "$variant" "results/$variant.xml" "$status"
+            python .ci/shenyu-six/check.py verify "$variant" "$variant" | tee "results/source-$variant-end.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python-${{ matrix.python }}
+          path: results/

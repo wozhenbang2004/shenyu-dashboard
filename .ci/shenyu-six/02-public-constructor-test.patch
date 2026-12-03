@@ -1,0 +1,47 @@
+diff --git a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandlerTest.java b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandlerTest.java
+index c13ba27..f256183 100644
+--- a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandlerTest.java
++++ b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandlerTest.java
+@@ -21,6 +21,8 @@ import java.io.IOException;
+ import java.util.Arrays;
+ import java.util.Collections;
+ import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
+ import org.apache.shenyu.sdk.core.ShenyuRequest;
+ import org.apache.shenyu.sdk.core.ShenyuResponse;
+ import org.apache.shenyu.sdk.core.common.RequestTemplate;
+@@ -107,6 +109,20 @@ public class ShenyuClientMethodHandlerTest extends AbstractProxyTest {
+         assertEquals(42, handler.invoke(new Object[0]));
+     }
+ 
++    @Test
++    public void preservesErasedReturnTypeWithPublicConstructor() throws NoSuchMethodException, IOException {
++        final RequestTemplate template = new RequestTemplate();
++        template.setMethod(BoundedClient.class.getMethod("value"));
++        template.setReturnType(template.getMethod().getReturnType());
++        template.setHttpMethod(ShenyuRequest.HttpMethod.GET);
++        template.setUrl("http://localhost/test");
++        template.setParamMetadataList(Collections.emptyList());
++        final ShenyuClientMethodHandler handler = new ShenyuClientMethodHandler(null, template,
++                request -> new ShenyuResponse(200, "", Collections.emptyMap(), "[{\"name\":\"Ada\"}]", request), Collections.emptyMap());
++
++        assertEquals(List.of(Map.of("name", "Ada")), handler.invoke(new Object[0]));
++    }
++
+     private Object invokeWithStatus(final int status, final Class<?> returnType) throws IOException {
+         final RequestTemplate template = new RequestTemplate();
+         template.setHttpMethod(ShenyuRequest.HttpMethod.GET);
+@@ -140,4 +156,12 @@ public class ShenyuClientMethodHandlerTest extends AbstractProxyTest {
+     private interface StringClient extends GenericClient<String> {
+     }
+ 
++    private interface BoundedClient {
++
++        <T extends List<BoundedItem>> T value();
++    }
++
++    private record BoundedItem(String name) {
++    }
++
+ }
