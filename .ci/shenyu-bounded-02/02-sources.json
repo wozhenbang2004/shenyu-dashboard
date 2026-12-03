@@ -1,25 +1,25 @@
 {
   "base": "78c67e96cc5fbb1ef2af8ac74c15a0268068b6d8",
   "variants": {
-    "baseline": {
-      "patch": "02-test-only.patch",
-      "sha256": "8019665f02f2746e80d9ec8e79e796005749a5dd29ca4426e1d80b4e7e0ddfef",
-      "tree": "f0fb9fe62b38e39da39d62bf45e5c0cbaeddea6c"
-    },
-    "prior": {
-      "patch": "02-prior-with-regression.patch",
-      "sha256": "53de25dce1132805e6bbf5d66efc43bfd6d4cf725584424e6807767d37eaaec2",
-      "tree": "17d485287425429685e14a5d11f66efd6f00152d"
-    },
     "candidate": {
       "patch": "02.patch",
-      "sha256": "b6fb39a6d5d1a8ff54d85b5992e146ea867852dab35216db5852d9e26242e71b",
-      "tree": "8c9d18c5ecb8fcfa1d532769658f02f35c64fe59"
+      "sha256": "29cdae2c5b4c5201993f52e75106c4dfa011dfeb6a361beec2905ee7b0af9d19",
+      "tree": "e20dde00826219abf9f4abeb677758fb34804c65"
+    },
+    "baseline": {
+      "patch": "02-test-only.patch",
+      "sha256": "dc779e959c29e1a4b71f37d7a8b5c5a76c9454d2962836b3abe5cc77d04bae4d",
+      "tree": "8d2fbc12021f84ed468f484440d5f9d0fd32dc74"
+    },
+    "prior": {
+      "patch": "02-r3-with-regression.patch",
+      "sha256": "e9c979c98854c3584a542d698bc8d73e4afdc0b1c95380fb6d16ec1071b78120",
+      "tree": "1e78887a1b02754fa5ff9cd955d8146ec2b9e701"
     },
     "combined": {
       "patch": "02-plus-13.patch",
-      "sha256": "24bb3f864ba562cdeded09bf2ef8fb581b4980edc7fa24961fc2896ed7cbbd71",
-      "tree": "ec4f7fdd468b63b6e5d9b1dcf32a464d45e002cb"
+      "sha256": "e1508303c201127f10927cb730516a14c3e9b7662aa8b986361c1bc42285e630",
+      "tree": "72fe556a383db05504436dfbce2e39b4afdd40b4"
     }
   }
 }

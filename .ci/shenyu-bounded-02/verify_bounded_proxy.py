@@ -14,9 +14,11 @@ for path in root.glob("TEST-*.xml"):
 
 status_test, _ = suites["ShenyuClientHttpStatusTest"]
 expectations = {
-    "preservesErasureForBoundedMethodReturn": variant == "prior",
-    "preservesErasureForBoundedMethodArray": variant == "prior",
+    "preservesErasureForBoundedMethodReturn": False,
+    "preservesErasureForBoundedMethodArray": False,
     "stillDecodesBoundedElementsInParameterizedResponse": False,
+    "preservesErasureForDeclaredListArray": variant == "prior",
+    "preservesErasureForRawInheritedReturn": variant == "prior",
 }
 for method, fails in expectations.items():
     observations = [case for case in status_test.findall("testcase") if case.get("name").split("(")[0] == method]
@@ -45,4 +47,4 @@ totals = {key: sum(counts[key] for _, counts in suites.values()) for key in ("te
 assert totals["errors"] == 0 and totals["failures"] == (4 if variant == "prior" else 0)
 assert int(exit_code) == (1 if variant == "prior" else 0)
 print(json.dumps({"variant": variant, "tests": {name: s[1] for name, s in suites.items()}, "totals": totals,
-                  "bounded_cases_per_test": 2}, indent=2))
+                  "proxy_cases_per_test": 2}, indent=2))

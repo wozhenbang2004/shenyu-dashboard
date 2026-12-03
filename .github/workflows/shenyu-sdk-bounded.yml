@@ -3,17 +3,17 @@ permissions:
 defaults:
   run:
     shell: bash
-name: Verify ShenYu bounded proxy responses and Cookie combinations
+name: Verify ShenYu inherited response bindings and Cookie combinations
 'on':
   push:
     branches:
-    - ci/shenyu-bounded-response-compat
+    - ci/shenyu-response-type-bindings
 env:
   CONTROL: .ci/shenyu-unsubmitted-r2
   JAVA_SHA: 78c67e96cc5fbb1ef2af8ac74c15a0268068b6d8
 jobs:
   combined:
-    name: Bounded proxy response / Java ${{ matrix.java }} / ${{ matrix.variant }}
+    name: Inherited response bindings / Java ${{ matrix.java }} / ${{ matrix.variant }}
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     strategy:
