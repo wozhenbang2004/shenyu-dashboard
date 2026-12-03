@@ -1,0 +1,169 @@
+name: Verify ShenYu user scenarios
+'on':
+  push:
+    branches: [ci/shenyu-user-scenarios]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  sdk:
+    name: Spring MVC query binding / ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, candidate]
+    env:
+      ADMIN_SHA: 29bc013f3a827e3b34ff66b1e4dce30f2ec71572
+      SDK_MODULE: shenyu-sdk/shenyu-sdk-spring
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu
+          ref: ${{ env.ADMIN_SHA }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: source/**/pom.xml
+      - run: python control/.ci/shenyu-scenarios/source.py prepare source 11 "$VARIANT"
+      - name: Call a Tomcat-hosted Spring MVC endpoint with both SDK transports
+        working-directory: source
+        run: |
+          bash .github/scripts/ensure-maven-wrapper.sh
+          ./mvnw -B -ntp -pl "$SDK_MODULE" -am test -Prelease -DskipRemoteResources=true -Djacoco.skip=true -Dtest=RealSpringMvcParamTest -Dsurefire.failIfNoSpecifiedTests=false "-Dscenario.variant=$VARIANT" 2>&1 | tee ../results/maven.log
+      - run: python control/.ci/shenyu-scenarios/source.py verify source 11 "$VARIANT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spring-mvc-${{ matrix.variant }}
+          path: |
+            results/
+            source/shenyu-sdk/shenyu-sdk-spring/target/surefire-reports/TEST-*.RealSpringMvcParamTest.xml
+
+  registry:
+    name: Dashboard Registry / Chromium + Admin + MySQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ADMIN_SHA: 29bc013f3a827e3b34ff66b1e4dce30f2ec71572
+      DASHBOARD_SHA: ec6d9d644547c4453afc33a29f6f99d5d4fb88c7
+      ADMIN_URL: http://127.0.0.1:9095
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_DATABASE: shenyu
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ci-shenyu-mysql-ephemeral
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: '123456'
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-shenyu-mysql-ephemeral
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: shenyu
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysqladmin ping --host=127.0.0.1 --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu
+          ref: ${{ env.ADMIN_SHA }}
+          path: admin-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu-dashboard
+          ref: ${{ env.DASHBOARD_SHA }}
+          path: dashboard
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: admin-source/**/pom.xml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Install dependencies
+        env:
+          MYSQL_SERVICE_PORT: ${{ job.services.mysql.ports[3306] }}
+        run: |
+          echo "::add-mask::$MYSQL_PASSWORD"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          echo "MYSQL_PORT=$MYSQL_SERVICE_PORT" >> "$GITHUB_ENV"
+          mkdir -p results
+          python -m pip install 'requests==2.32.5' 'PyMySQL[rsa]==1.1.2' 'playwright==1.57.0'
+          python -m playwright install --with-deps --only-shell chromium
+      - name: Build both Dashboard versions
+        run: |
+          npm --prefix dashboard ci --no-audit --no-fund
+          for variant in baseline candidate; do
+            python control/.ci/shenyu-scenarios/source.py prepare dashboard 12 "$variant"
+            npm --prefix dashboard run build 2>&1 | tee "results/build-$variant.log"
+            python control/.ci/shenyu-scenarios/source.py verify dashboard 12 "$variant"
+            mv dashboard/dist "$RUNNER_TEMP/registry-$variant"
+          done
+      - name: Build the Admin distribution
+        working-directory: admin-source
+        run: |
+          test "$(git rev-parse HEAD)" = "$ADMIN_SHA"
+          bash .github/scripts/ensure-maven-wrapper.sh
+          ./mvnw -B -ntp -Prelease -Dmaven.javadoc.skip=true -Drat.skip=true -Djacoco.skip=true -DskipITs -DskipTests package -pl ./shenyu-dist/shenyu-admin-dist -am 2>&1 | tee ../results/admin-build.log
+      - name: Initialize a disposable MySQL and run the normal Registry page
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          archive=( admin-source/shenyu-dist/shenyu-admin-dist/target/apache-shenyu-*.tar.gz )
+          test "${#archive[@]}" -eq 1
+          sha256sum "${archive[0]}" > results/admin-distribution.sha256
+          dir="$RUNNER_TEMP/shenyu-scenario-admin"
+          mkdir -p "$dir"
+          tar -xzf "${archive[0]}" -C "$dir" --strip-components=1
+          driver="$HOME/.m2/repository/com/mysql/mysql-connector-j/8.3.0/mysql-connector-j-8.3.0.jar"
+          if [ ! -f "$driver" ]; then
+            mvn -B org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get -Dartifact=com.mysql:mysql-connector-j:8.3.0 -Dtransitive=false
+          fi
+          cp "$driver" "$dir/lib/"
+          schema=admin-source/db/init/mysql/schema.sql
+          sha256sum "$driver" "$schema" > results/mysql-inputs.sha256
+          docker exec -i "$MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --user=root --database=shenyu' < "$schema"
+          jwt_key="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          echo "::add-mask::$jwt_key"
+          export SPRING_PROFILES_ACTIVE=mysql
+          export SERVER_ADDRESS=127.0.0.1
+          export SPRING_DATASOURCE_URL="jdbc:mysql://$MYSQL_HOST:$MYSQL_PORT/$MYSQL_DATABASE?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+          export SPRING_DATASOURCE_USERNAME="$MYSQL_USER"
+          export SPRING_DATASOURCE_PASSWORD="$MYSQL_PASSWORD"
+          JAVA_TOOL_OPTIONS="-Dshenyu.jwt.secretKey=$jwt_key -Dshenyu.database.init_enable=false" sh "$dir/bin/start.sh" > "$RUNNER_TEMP/scenario-admin-start.log" 2>&1
+          python control/.ci/shenyu-scenarios/registry_browser.py --baseline "$RUNNER_TEMP/registry-baseline" --candidate "$RUNNER_TEMP/registry-candidate"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: registry-admin-mysql
+          path: results/
