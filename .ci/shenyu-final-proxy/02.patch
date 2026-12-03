@@ -1,0 +1,440 @@
+diff --git a/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientInvocationHandler.java b/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientInvocationHandler.java
+index a5d66cc2745177e8d168bd746c1b2c24efb69a29..cbf18974ba9ea3a8fcb303339579d1b8a4abad14 100644
+--- a/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientInvocationHandler.java
++++ b/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientInvocationHandler.java
+@@ -135,7 +135,7 @@ public class ShenyuClientInvocationHandler implements InvocationHandler {
+                 requestTemplate.setPath(shenyuClientFactoryBean.getPath() + requestTemplate.getPath());
+             }
+             methodHandlerMap.put(requestTemplate.getMethod(),
+-                    new ShenyuClientMethodHandler(shenyuClient, requestTemplate, shenyuSdkClient, annotatedArgumentProcessors));
++                    new ShenyuClientMethodHandler(shenyuClient, requestTemplate, shenyuSdkClient, annotatedArgumentProcessors, apiClass));
+         }
+     }
+ 
+diff --git a/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandler.java b/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandler.java
+index 30a88ad8d5cd926d2a219d0fecec89b21424018f..62870b90ad4d19a308127cea0b231cf1fe7ca32c 100644
+--- a/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandler.java
++++ b/shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandler.java
+@@ -17,6 +17,9 @@
+ 
+ package org.apache.shenyu.sdk.spring.proxy;
+ 
++import com.fasterxml.jackson.databind.JavaType;
++import com.fasterxml.jackson.databind.type.TypeFactory;
++import com.google.common.reflect.TypeToken;
+ import org.apache.shenyu.common.utils.JsonUtils;
+ import org.apache.shenyu.sdk.core.ShenyuRequest;
+ import org.apache.shenyu.sdk.core.ShenyuResponse;
+@@ -36,8 +39,13 @@ import org.springframework.web.client.HttpClientErrorException;
+ 
+ import java.io.IOException;
+ import java.lang.annotation.Annotation;
++import java.lang.reflect.GenericArrayType;
+ import java.lang.reflect.Method;
+ import java.lang.reflect.ParameterizedType;
++import java.lang.reflect.Type;
++import java.lang.reflect.TypeVariable;
++import java.lang.reflect.WildcardType;
++import java.util.Arrays;
+ import java.util.Map;
+ import java.util.Objects;
+ 
+@@ -56,14 +64,25 @@ public class ShenyuClientMethodHandler {
+ 
+     private final Map<Class<? extends Annotation>, AnnotatedParameterProcessor> annotatedArgumentProcessors;
+ 
++    private final Class<?> apiClass;
++
+     public ShenyuClientMethodHandler(final ShenyuClient shenyuClient,
+                                      final RequestTemplate requestTemplate,
+                                      final ShenyuSdkClient shenyuHttpClient,
+                                      final Map<Class<? extends Annotation>, AnnotatedParameterProcessor> annotatedArgumentProcessors) {
++        this(shenyuClient, requestTemplate, shenyuHttpClient, annotatedArgumentProcessors, null);
++    }
++
++    ShenyuClientMethodHandler(final ShenyuClient shenyuClient,
++                             final RequestTemplate requestTemplate,
++                             final ShenyuSdkClient shenyuHttpClient,
++                             final Map<Class<? extends Annotation>, AnnotatedParameterProcessor> annotatedArgumentProcessors,
++                             final Class<?> apiClass) {
+         this.shenyuClient = shenyuClient;
+         this.requestTemplate = requestTemplate;
+         this.shenyuHttpClient = shenyuHttpClient;
+         this.annotatedArgumentProcessors = annotatedArgumentProcessors;
++        this.apiClass = apiClass;
+     }
+ 
+     /**
+@@ -83,8 +102,10 @@ public class ShenyuClientMethodHandler {
+         if (Objects.isNull(shenyuResponse)) {
+             return null;
+         }
++        final Type responseType = resolveResponseType(returnType);
++        final Class<?> responseClass = responseType instanceof JavaType javaType ? javaType.getRawClass() : returnType;
+         // the raw ShenyuResponse return type is an explicit escape hatch: hand the response back untouched
+-        if (ShenyuResponse.class == returnType) {
++        if (ShenyuResponse.class == responseClass) {
+             return shenyuResponse;
+         }
+         final HttpStatusCode status = HttpStatusCode.valueOf(shenyuResponse.getStatus());
+@@ -92,18 +113,48 @@ public class ShenyuClientMethodHandler {
+             log.warn("handlerResponse http status warn shenyuResponse {}", JsonUtils.toJson(shenyuResponse));
+             throw new HttpClientErrorException(status);
+         }
+-        if (String.class == returnType && StringUtils.hasLength(shenyuResponse.getBody()) && hasPlainTextContentType(shenyuResponse)) {
++        if (String.class == responseClass && StringUtils.hasLength(shenyuResponse.getBody()) && hasPlainTextContentType(shenyuResponse)) {
+             return shenyuResponse.getBody();
+         }
+-        if (void.class == returnType || !StringUtils.hasText(shenyuResponse.getBody())) {
++        if (void.class == responseClass || !StringUtils.hasText(shenyuResponse.getBody())) {
+             return null;
+         }
++        return JsonUtils.jsonToObject(shenyuResponse.getBody(), responseType);
++    }
++
++    private Type resolveResponseType(final Class<?> returnType) {
+         final Method method = requestTemplate.getMethod();
+-        if (Objects.nonNull(method) && method.getReturnType() == returnType
+-                && method.getGenericReturnType() instanceof ParameterizedType genericReturnType) {
+-            return JsonUtils.jsonToObject(shenyuResponse.getBody(), genericReturnType);
++        if (Objects.isNull(method) || method.getReturnType() != returnType) {
++            return returnType;
++        }
++        final Type genericReturnType = method.getGenericReturnType();
++        final Type declaredResponseType = genericReturnType instanceof ParameterizedType ? genericReturnType : returnType;
++        if (Objects.isNull(apiClass) || genericReturnType instanceof Class<?>) {
++            return declaredResponseType;
++        }
++        final TypeToken<?> clientType = TypeToken.of(apiClass);
++        if (usesClientTypeBinding(genericReturnType, clientType)) {
++            return TypeFactory.defaultInstance().constructType(clientType.resolveType(genericReturnType).getType());
++        }
++        return declaredResponseType;
++    }
++
++    private static boolean usesClientTypeBinding(final Type type, final TypeToken<?> clientType) {
++        if (type instanceof TypeVariable<?> variable) {
++            return variable.getGenericDeclaration() instanceof Class<?> && !(clientType.resolveType(variable).getType() instanceof TypeVariable<?>);
++        }
++        if (type instanceof ParameterizedType parameterizedType) {
++            return usesClientTypeBinding(parameterizedType.getOwnerType(), clientType)
++                    || Arrays.stream(parameterizedType.getActualTypeArguments()).anyMatch(argument -> usesClientTypeBinding(argument, clientType));
++        }
++        if (type instanceof GenericArrayType arrayType) {
++            return usesClientTypeBinding(arrayType.getGenericComponentType(), clientType);
++        }
++        if (type instanceof WildcardType wildcardType) {
++            return Arrays.stream(wildcardType.getUpperBounds()).anyMatch(bound -> usesClientTypeBinding(bound, clientType))
++                    || Arrays.stream(wildcardType.getLowerBounds()).anyMatch(bound -> usesClientTypeBinding(bound, clientType));
+         }
+-        return JsonUtils.jsonToObject(shenyuResponse.getBody(), returnType);
++        return false;
+     }
+ 
+     private boolean hasPlainTextContentType(final ShenyuResponse response) {
+diff --git a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandlerTest.java b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandlerTest.java
+index 0fe5fd6a5b473d2e03d0c3e79e02309a857bb331..f2561839900492a6f6af14ebeff6d2846fab584c 100644
+--- a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandlerTest.java
++++ b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/proxy/ShenyuClientMethodHandlerTest.java
+@@ -21,6 +21,8 @@ import java.io.IOException;
+ import java.util.Arrays;
+ import java.util.Collections;
+ import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
+ import org.apache.shenyu.sdk.core.ShenyuRequest;
+ import org.apache.shenyu.sdk.core.ShenyuResponse;
+ import org.apache.shenyu.sdk.core.common.RequestTemplate;
+@@ -94,6 +96,33 @@ public class ShenyuClientMethodHandlerTest extends AbstractProxyTest {
+         }
+     }
+ 
++    @Test
++    public void preservesReturnTypeOverriddenByACustomContract() throws Exception {
++        final RequestTemplate template = new RequestTemplate();
++        template.setMethod(GenericClient.class.getMethod("value"));
++        template.setReturnType(Integer.class);
++        template.setHttpMethod(ShenyuRequest.HttpMethod.GET);
++        template.setUrl("http://localhost/test");
++        template.setParamMetadataList(Collections.emptyList());
++        final ShenyuClientMethodHandler handler = new ShenyuClientMethodHandler(null, template,
++                request -> new ShenyuResponse(200, "", Collections.emptyMap(), "42", request), Collections.emptyMap(), StringClient.class);
++        assertEquals(42, handler.invoke(new Object[0]));
++    }
++
++    @Test
++    public void preservesErasedReturnTypeWithPublicConstructor() throws NoSuchMethodException, IOException {
++        final RequestTemplate template = new RequestTemplate();
++        template.setMethod(BoundedClient.class.getMethod("value"));
++        template.setReturnType(template.getMethod().getReturnType());
++        template.setHttpMethod(ShenyuRequest.HttpMethod.GET);
++        template.setUrl("http://localhost/test");
++        template.setParamMetadataList(Collections.emptyList());
++        final ShenyuClientMethodHandler handler = new ShenyuClientMethodHandler(null, template,
++                request -> new ShenyuResponse(200, "", Collections.emptyMap(), "[{\"name\":\"Ada\"}]", request), Collections.emptyMap());
++
++        assertEquals(List.of(Map.of("name", "Ada")), handler.invoke(new Object[0]));
++    }
++
+     private Object invokeWithStatus(final int status, final Class<?> returnType) throws IOException {
+         final RequestTemplate template = new RequestTemplate();
+         template.setHttpMethod(ShenyuRequest.HttpMethod.GET);
+@@ -119,4 +148,20 @@ public class ShenyuClientMethodHandlerTest extends AbstractProxyTest {
+         return new ShenyuResponse(status, HttpStatus.valueOf(status).getReasonPhrase(), Collections.emptyMap(), body, request);
+     }
+ 
++    private interface GenericClient<T> {
++
++        T value();
++    }
++
++    private interface StringClient extends GenericClient<String> {
++    }
++
++    private interface BoundedClient {
++
++        <T extends List<BoundedItem>> T value();
++    }
++
++    private record BoundedItem(String name) {
++    }
++
+ }
+diff --git a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java
+index a6b35528db497c9de5998f24e4879db5d350e3c9..830ff9cb4a085cc0a8f6a0d137908e2f361ea4c6 100644
+--- a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java
++++ b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java
+@@ -40,6 +40,7 @@ import java.io.IOException;
+ import java.net.InetSocketAddress;
+ import java.nio.charset.StandardCharsets;
+ import java.util.Collections;
++import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Properties;
+@@ -81,6 +82,93 @@ class ShenyuClientHttpStatusTest {
+         });
+     }
+ 
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void preservesErasureForBoundedMethodReturn(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<?> items = context.getBean(StatusClient.class).boundedItems();
++            assertEquals(Map.of("name", "sample"), assertInstanceOf(LinkedHashMap.class, items.get(0)));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void preservesErasureForBoundedMethodArray(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<?>[] groups = context.getBean(StatusClient.class).boundedItemArray();
++            assertEquals(Map.of("name", "sample"), assertInstanceOf(LinkedHashMap.class, groups[0].get(0)));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void stillDecodesBoundedElementsInParameterizedResponse(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<? extends List<Item>> groups = context.getBean(StatusClient.class).boundedItemGroups();
++            assertEquals(new Item("sample"), groups.get(0).get(0));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void preservesErasureForDeclaredListArray(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<?>[] groups = context.getBean(StatusClient.class).declaredItemGroups();
++            assertEquals(Map.of("name", "sample"), assertInstanceOf(LinkedHashMap.class, groups[0].get(0)));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void preservesErasureForRawInheritedReturn(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<?> items = context.getBean(RawItemClient.class).value();
++            final List<?> intermediateItems = context.getBean(RawIntermediateItemClient.class).value();
++            assertAll(
++                    () -> assertEquals(Map.of("name", "sample"), assertInstanceOf(LinkedHashMap.class, items.get(0))),
++                    () -> assertEquals(Map.of("name", "sample"), assertInstanceOf(LinkedHashMap.class, intermediateItems.get(0))));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void resolvesInheritedReturnTypesAgainstTheClientInterface(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final InheritedItemClient client = context.getBean(InheritedItemClient.class);
++            assertAll(
++                    () -> assertEquals(new Item("sample"), client.item()),
++                    () -> assertEquals(new Item("sample"), client.items().get(0)),
++                    () -> assertEquals(new Item("sample"), client.groups().get("group").get(0)),
++                    () -> assertEquals(new Item("sample"), client.array()[0]),
++                    () -> assertEquals(new Item("sample"), client.groupArray()[0].get(0)),
++                    () -> assertEquals(new Item("sample"), client.wildcardItems().get(0)),
++                    () -> assertEquals(new Item("sample"), context.getBean(InheritedListClient.class).value().get(0)));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void resolvesInheritedTextAndRawResponseTypes(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            assertAll(
++                    () -> assertEquals(TEXT, context.getBean(InheritedTextClient.class).text()),
++                    () -> assertEquals(ORIGIN_TIMEOUT, context.getBean(InheritedResponseClient.class).response().getStatus()));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void keepsMethodTypeVariablesIndependentOfInterfaceBindings(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final MethodVariableClient client = context.getBean(MethodVariableClient.class);
++            assertAll(
++                    () -> assertEquals("sample", client.<Map<String, Object>>methodItem().get("name")),
++                    () -> assertEquals("sample", client.<Map<String, Object>>methodItems().get(0).get("name")),
++                    () -> assertEquals(new Item("sample"), client.<String>methodItemMap().get("group")),
++                    () -> assertEquals(42, client.<Integer>methodNumber()));
++        });
++    }
++
+     @ParameterizedTest
+     @EnumSource(Transport.class)
+     void preservesStatusInFallbackFactoryCause(final Transport transport) throws Exception {
+@@ -164,7 +252,9 @@ class ShenyuClientHttpStatusTest {
+             serve(server, basePath + "/value", UNLISTED_SUCCESS);
+             serveBody(server, "/item", 200, "application/json", "{\"name\":\"sample\"}");
+             serveBody(server, "/items", 200, "application/json", "[{\"name\":\"sample\"}]");
++            serveBody(server, "/bounded-groups", 200, "application/json", "[[{\"name\":\"sample\"}]]");
+             serveBody(server, "/item-groups", 200, "application/json", "{\"group\":[{\"name\":\"sample\"}]}");
++            serveBody(server, "/method-item-map", 200, "application/json", "{\"group\":{\"name\":\"sample\"}}");
+             serve(server, "/timeout", ORIGIN_TIMEOUT);
+             serve(server, "/unavailable", 503);
+             serveBody(server, "/text", 200, PLAIN_TEXT, TEXT);
+@@ -245,6 +335,18 @@ class ShenyuClientHttpStatusTest {
+         @GetMapping("/items")
+         List<Item> readItems();
+ 
++        @GetMapping("/items")
++        <T extends List<Item>> T boundedItems();
++
++        @GetMapping("/bounded-groups")
++        <T extends List<Item>> T[] boundedItemArray();
++
++        @GetMapping("/bounded-groups")
++        <T extends List<Item>> List<T> boundedItemGroups();
++
++        @GetMapping("/bounded-groups")
++        List<Item>[] declaredItemGroups();
++
+         @GetMapping("/item-groups")
+         Map<String, List<Item>> readItemGroups();
+ 
+@@ -270,6 +372,102 @@ class ShenyuClientHttpStatusTest {
+     public record Item(String name) {
+     }
+ 
++    public interface GenericItemClient<T> {
++
++        @GetMapping("/item")
++        T item();
++
++        @GetMapping("/items")
++        List<T> items();
++
++        @GetMapping("/item-groups")
++        Map<String, List<T>> groups();
++
++        @GetMapping("/items")
++        T[] array();
++
++        @GetMapping("/bounded-groups")
++        List<T>[] groupArray();
++
++        @GetMapping("/items")
++        List<? extends T> wildcardItems();
++    }
++
++    public interface ItemClientBase<T> extends GenericItemClient<T> {
++    }
++
++    @ShenyuClient(name = "inherited-item-client", url = "${sdk.status.test.url}")
++    public interface InheritedItemClient extends ItemClientBase<Item> {
++    }
++
++    public interface GenericValueClient<T> {
++
++        @GetMapping("/items")
++        T value();
++    }
++
++    @ShenyuClient(name = "inherited-list-client", url = "${sdk.status.test.url}")
++    public interface InheritedListClient extends GenericValueClient<List<Item>> {
++    }
++
++    public interface BoundedItemClient<T extends List<Item>> {
++
++        @GetMapping("/items")
++        T value();
++    }
++
++    @ShenyuClient(name = "raw-item-client", url = "${sdk.status.test.url}")
++    @SuppressWarnings("rawtypes")
++    public interface RawItemClient extends BoundedItemClient {
++    }
++
++    public interface BoundedItemClientBase<T extends List<Item>> extends BoundedItemClient<T> {
++    }
++
++    @ShenyuClient(name = "raw-intermediate-item-client", url = "${sdk.status.test.url}")
++    @SuppressWarnings("rawtypes")
++    public interface RawIntermediateItemClient extends BoundedItemClientBase {
++    }
++
++    public interface GenericTextClient<T> {
++
++        @GetMapping("/text")
++        T text();
++    }
++
++    @ShenyuClient(name = "inherited-text-client", url = "${sdk.status.test.url}")
++    public interface InheritedTextClient extends GenericTextClient<String> {
++    }
++
++    public interface GenericResponseClient<T> {
++
++        @GetMapping("/timeout")
++        T response();
++    }
++
++    @ShenyuClient(name = "inherited-response-client", url = "${sdk.status.test.url}")
++    public interface InheritedResponseClient extends GenericResponseClient<ShenyuResponse> {
++    }
++
++    public interface MethodVariableBase<T, U> {
++
++        @GetMapping("/item")
++        <T> T methodItem();
++
++        @GetMapping("/items")
++        <T> List<T> methodItems();
++
++        @GetMapping("/method-item-map")
++        <T> Map<T, U> methodItemMap();
++
++        @GetMapping("/value")
++        <T extends Number> T methodNumber();
++    }
++
++    @ShenyuClient(name = "method-variable-client", url = "${sdk.status.test.url}")
++    public interface MethodVariableClient extends MethodVariableBase<String, Item> {
++    }
++
+     @ShenyuClient(name = "fallback-status-client", url = "${sdk.status.test.url}", fallbackFactory = StatusFallbackFactory.class)
+     public interface FallbackStatusClient {
+ 

@@ -1,0 +1,17 @@
+{
+  "base": "78c67e96cc5fbb1ef2af8ac74c15a0268068b6d8",
+  "variants": {
+    "baseline": {
+      "patch": "final-proxy-test-only.patch",
+      "sha256": "8199d3c55a8dc50694bc25a9c90cdf1b65bc444dd6c9f6a51b94781a6c124422",
+      "tree": "a9f7c584f795584a9b14cffaf8c539bcf56d649c"
+    },
+    "candidate": {
+      "patch": "02.patch",
+      "sha256": "29cdae2c5b4c5201993f52e75106c4dfa011dfeb6a361beec2905ee7b0af9d19",
+      "tree": "e20dde00826219abf9f4abeb677758fb34804c65"
+    }
+  },
+  "test": "shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java",
+  "test_sha256": "f819ba0b181f3ec42b6bf276bf763ee80f75617378ace2ae0f54a235123b551f"
+}

@@ -1,0 +1,238 @@
+diff --git a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java
+index a6b35528db497c9de5998f24e4879db5d350e3c9..830ff9cb4a085cc0a8f6a0d137908e2f361ea4c6 100644
+--- a/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java
++++ b/shenyu-sdk/shenyu-sdk-spring/src/test/java/org/apache/shenyu/sdk/spring/status/ShenyuClientHttpStatusTest.java
+@@ -40,6 +40,7 @@ import java.io.IOException;
+ import java.net.InetSocketAddress;
+ import java.nio.charset.StandardCharsets;
+ import java.util.Collections;
++import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Properties;
+@@ -81,6 +82,93 @@ class ShenyuClientHttpStatusTest {
+         });
+     }
+ 
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void preservesErasureForBoundedMethodReturn(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<?> items = context.getBean(StatusClient.class).boundedItems();
++            assertEquals(Map.of("name", "sample"), assertInstanceOf(LinkedHashMap.class, items.get(0)));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void preservesErasureForBoundedMethodArray(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<?>[] groups = context.getBean(StatusClient.class).boundedItemArray();
++            assertEquals(Map.of("name", "sample"), assertInstanceOf(LinkedHashMap.class, groups[0].get(0)));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void stillDecodesBoundedElementsInParameterizedResponse(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<? extends List<Item>> groups = context.getBean(StatusClient.class).boundedItemGroups();
++            assertEquals(new Item("sample"), groups.get(0).get(0));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void preservesErasureForDeclaredListArray(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<?>[] groups = context.getBean(StatusClient.class).declaredItemGroups();
++            assertEquals(Map.of("name", "sample"), assertInstanceOf(LinkedHashMap.class, groups[0].get(0)));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void preservesErasureForRawInheritedReturn(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final List<?> items = context.getBean(RawItemClient.class).value();
++            final List<?> intermediateItems = context.getBean(RawIntermediateItemClient.class).value();
++            assertAll(
++                    () -> assertEquals(Map.of("name", "sample"), assertInstanceOf(LinkedHashMap.class, items.get(0))),
++                    () -> assertEquals(Map.of("name", "sample"), assertInstanceOf(LinkedHashMap.class, intermediateItems.get(0))));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void resolvesInheritedReturnTypesAgainstTheClientInterface(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final InheritedItemClient client = context.getBean(InheritedItemClient.class);
++            assertAll(
++                    () -> assertEquals(new Item("sample"), client.item()),
++                    () -> assertEquals(new Item("sample"), client.items().get(0)),
++                    () -> assertEquals(new Item("sample"), client.groups().get("group").get(0)),
++                    () -> assertEquals(new Item("sample"), client.array()[0]),
++                    () -> assertEquals(new Item("sample"), client.groupArray()[0].get(0)),
++                    () -> assertEquals(new Item("sample"), client.wildcardItems().get(0)),
++                    () -> assertEquals(new Item("sample"), context.getBean(InheritedListClient.class).value().get(0)));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void resolvesInheritedTextAndRawResponseTypes(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            assertAll(
++                    () -> assertEquals(TEXT, context.getBean(InheritedTextClient.class).text()),
++                    () -> assertEquals(ORIGIN_TIMEOUT, context.getBean(InheritedResponseClient.class).response().getStatus()));
++        });
++    }
++
++    @ParameterizedTest
++    @EnumSource(Transport.class)
++    void keepsMethodTypeVariablesIndependentOfInterfaceBindings(final Transport transport) throws Exception {
++        withProxy(transport, context -> {
++            final MethodVariableClient client = context.getBean(MethodVariableClient.class);
++            assertAll(
++                    () -> assertEquals("sample", client.<Map<String, Object>>methodItem().get("name")),
++                    () -> assertEquals("sample", client.<Map<String, Object>>methodItems().get(0).get("name")),
++                    () -> assertEquals(new Item("sample"), client.<String>methodItemMap().get("group")),
++                    () -> assertEquals(42, client.<Integer>methodNumber()));
++        });
++    }
++
+     @ParameterizedTest
+     @EnumSource(Transport.class)
+     void preservesStatusInFallbackFactoryCause(final Transport transport) throws Exception {
+@@ -164,7 +252,9 @@ class ShenyuClientHttpStatusTest {
+             serve(server, basePath + "/value", UNLISTED_SUCCESS);
+             serveBody(server, "/item", 200, "application/json", "{\"name\":\"sample\"}");
+             serveBody(server, "/items", 200, "application/json", "[{\"name\":\"sample\"}]");
++            serveBody(server, "/bounded-groups", 200, "application/json", "[[{\"name\":\"sample\"}]]");
+             serveBody(server, "/item-groups", 200, "application/json", "{\"group\":[{\"name\":\"sample\"}]}");
++            serveBody(server, "/method-item-map", 200, "application/json", "{\"group\":{\"name\":\"sample\"}}");
+             serve(server, "/timeout", ORIGIN_TIMEOUT);
+             serve(server, "/unavailable", 503);
+             serveBody(server, "/text", 200, PLAIN_TEXT, TEXT);
+@@ -245,6 +335,18 @@ class ShenyuClientHttpStatusTest {
+         @GetMapping("/items")
+         List<Item> readItems();
+ 
++        @GetMapping("/items")
++        <T extends List<Item>> T boundedItems();
++
++        @GetMapping("/bounded-groups")
++        <T extends List<Item>> T[] boundedItemArray();
++
++        @GetMapping("/bounded-groups")
++        <T extends List<Item>> List<T> boundedItemGroups();
++
++        @GetMapping("/bounded-groups")
++        List<Item>[] declaredItemGroups();
++
+         @GetMapping("/item-groups")
+         Map<String, List<Item>> readItemGroups();
+ 
+@@ -270,6 +372,102 @@ class ShenyuClientHttpStatusTest {
+     public record Item(String name) {
+     }
+ 
++    public interface GenericItemClient<T> {
++
++        @GetMapping("/item")
++        T item();
++
++        @GetMapping("/items")
++        List<T> items();
++
++        @GetMapping("/item-groups")
++        Map<String, List<T>> groups();
++
++        @GetMapping("/items")
++        T[] array();
++
++        @GetMapping("/bounded-groups")
++        List<T>[] groupArray();
++
++        @GetMapping("/items")
++        List<? extends T> wildcardItems();
++    }
++
++    public interface ItemClientBase<T> extends GenericItemClient<T> {
++    }
++
++    @ShenyuClient(name = "inherited-item-client", url = "${sdk.status.test.url}")
++    public interface InheritedItemClient extends ItemClientBase<Item> {
++    }
++
++    public interface GenericValueClient<T> {
++
++        @GetMapping("/items")
++        T value();
++    }
++
++    @ShenyuClient(name = "inherited-list-client", url = "${sdk.status.test.url}")
++    public interface InheritedListClient extends GenericValueClient<List<Item>> {
++    }
++
++    public interface BoundedItemClient<T extends List<Item>> {
++
++        @GetMapping("/items")
++        T value();
++    }
++
++    @ShenyuClient(name = "raw-item-client", url = "${sdk.status.test.url}")
++    @SuppressWarnings("rawtypes")
++    public interface RawItemClient extends BoundedItemClient {
++    }
++
++    public interface BoundedItemClientBase<T extends List<Item>> extends BoundedItemClient<T> {
++    }
++
++    @ShenyuClient(name = "raw-intermediate-item-client", url = "${sdk.status.test.url}")
++    @SuppressWarnings("rawtypes")
++    public interface RawIntermediateItemClient extends BoundedItemClientBase {
++    }
++
++    public interface GenericTextClient<T> {
++
++        @GetMapping("/text")
++        T text();
++    }
++
++    @ShenyuClient(name = "inherited-text-client", url = "${sdk.status.test.url}")
++    public interface InheritedTextClient extends GenericTextClient<String> {
++    }
++
++    public interface GenericResponseClient<T> {
++
++        @GetMapping("/timeout")
++        T response();
++    }
++
++    @ShenyuClient(name = "inherited-response-client", url = "${sdk.status.test.url}")
++    public interface InheritedResponseClient extends GenericResponseClient<ShenyuResponse> {
++    }
++
++    public interface MethodVariableBase<T, U> {
++
++        @GetMapping("/item")
++        <T> T methodItem();
++
++        @GetMapping("/items")
++        <T> List<T> methodItems();
++
++        @GetMapping("/method-item-map")
++        <T> Map<T, U> methodItemMap();
++
++        @GetMapping("/value")
++        <T extends Number> T methodNumber();
++    }
++
++    @ShenyuClient(name = "method-variable-client", url = "${sdk.status.test.url}")
++    public interface MethodVariableClient extends MethodVariableBase<String, Item> {
++    }
++
+     @ShenyuClient(name = "fallback-status-client", url = "${sdk.status.test.url}", fallbackFactory = StatusFallbackFactory.class)
+     public interface FallbackStatusClient {
+ 

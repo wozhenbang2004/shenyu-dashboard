@@ -1,0 +1,61 @@
+name: Verify final inherited SDK proxy scenarios
+'on':
+  push:
+    branches:
+    - ci/shenyu-final-proxy-repro
+permissions:
+  contents: read
+env:
+  JAVA_SHA: 78c67e96cc5fbb1ef2af8ac74c15a0268068b6d8
+  MODULE: shenyu-sdk/shenyu-sdk-spring
+  HARNESS: .ci/shenyu-final-proxy
+  MAVEN_CONTROL: .ci/shenyu-unsubmitted-r2
+jobs:
+  proxy:
+    name: Final proxy / Java ${{ matrix.java }} / ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21']
+        variant: [baseline, candidate]
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        path: control
+        persist-credentials: false
+    - uses: actions/checkout@v4
+      with:
+        repository: apache/shenyu
+        ref: ${{ env.JAVA_SHA }}
+        path: source
+        persist-credentials: false
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: ${{ matrix.java }}
+        cache: maven
+        cache-dependency-path: source/**/pom.xml
+    - name: Run the final proxy test source
+      env:
+        VARIANT: ${{ matrix.variant }}
+      run: |
+        set -euo pipefail
+        mkdir -p results
+        python3 "control/$HARNESS/stage_source.py" prepare 02 "$VARIANT" source | tee results/source-start.json
+        java -version 2>&1 | tee results/java-version.log
+        cd source
+        status=0
+        settings="$GITHUB_WORKSPACE/control/$MAVEN_CONTROL/maven-settings.xml"
+        bash "../control/$MAVEN_CONTROL/with-maven-wrapper.sh" -s "$settings" -B -ntp -pl "$MODULE" -am test -Prelease \
+          -DskipRemoteResources=true -Djacoco.skip=true -Dtest=ShenyuClientHttpStatusTest \
+          -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | tee ../results/maven.log || status=$?
+        cp "$MODULE/target/surefire-reports/TEST-org.apache.shenyu.sdk.spring.status.ShenyuClientHttpStatusTest.xml" ../results/
+        python3 "../control/$HARNESS/verify_final_proxy.py" "$VARIANT" "$status" ../results/TEST-*.xml . | tee ../results/tests.json
+        python3 "../control/$HARNESS/stage_source.py" verify 02 "$VARIANT" . | tee ../results/source-end.json
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: final-proxy-java-${{ matrix.java }}-${{ matrix.variant }}
+        path: results/
