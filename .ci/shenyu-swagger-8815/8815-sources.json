@@ -1,0 +1,20 @@
+{
+  "base": "78c67e96cc5fbb1ef2af8ac74c15a0268068b6d8",
+  "variants": {
+    "baseline": {
+      "patch": null,
+      "sha256": null,
+      "tree": "648f3955dbfe4965a031c509f6ea0e13783f8df7"
+    },
+    "prior": {
+      "patch": "8815-prior.patch",
+      "sha256": "c51109812ea88082887a9dcd209b97057d3843e05420f8614e506b281cd2c707",
+      "tree": "83ab8243b9f78b8c417942bd02d653a446c354e6"
+    },
+    "candidate": {
+      "patch": "8815.patch",
+      "sha256": "b62e260ae2d1d506353bcbe9290e7f8bad01a8d57d6a9d1e0a04440edc494791",
+      "tree": "63e9080b26dd5a254705bece78353fa9ef2baf05"
+    }
+  }
+}

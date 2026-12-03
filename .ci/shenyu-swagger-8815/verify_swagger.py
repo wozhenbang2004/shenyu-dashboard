@@ -88,13 +88,14 @@ def main():
     assert not public.history and public.content == trusted_example
     token = session()
     assert not database("SELECT id FROM api")
-    if variant == "baseline":
-        expected = (("/nventory", "/nventory/items"), ("/inventory", "/inventory/items"), ("/atalog/", "/atalog/items"))
-    else:
-        expected = (("/inventory", "/inventory/items"), ("/inventory", "/inventory/items"), ("/catalog", "/catalog/items"))
+    groups = {
+        "baseline": ("/nventory", "/inventory", "/catalog/"),
+        "prior": ("/inventory", "/inventory", "/catalog"),
+        "candidate": ("/inventory", "/inventory", "/catalog/"),
+    }
     scenarios = [
-        import_document(token, project, context, path)
-        for project, (context, path) in zip(("inventory", "/inventory", "catalog/"), expected, strict=True)
+        import_document(token, project, group, group.rstrip("/") + "/items")
+        for project, group in zip(("inventory", "/inventory", "/catalog/"), groups[variant], strict=True)
     ]
     assert scenarios[0]["id"] != scenarios[1]["id"]
     receipt = {
