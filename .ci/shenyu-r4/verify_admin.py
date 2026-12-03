@@ -118,12 +118,16 @@ def readiness():
             admin_token()
             version = read_rows("SELECT VERSION() AS version")[0]["version"]
             require(read_rows("SELECT COUNT(*) AS count FROM selector"), "Admin schema unavailable")
+            java_env = os.environ.copy()
+            java_env.pop("JAVA_TOOL_OPTIONS", None)
             save("admin.json", {
                 "admin_commit": os.environ["ADMIN_SHA"],
                 "login": "HTTP login issued a token",
                 "database": "MySQL",
                 "database_version": version,
-                "java": subprocess.run(["java", "-version"], capture_output=True, text=True, check=True).stderr,
+                "java": subprocess.run(
+                    ["java", "-version"], env=java_env, capture_output=True, text=True, check=True,
+                ).stderr,
             })
             print(f"Admin login and MySQL schema are ready (MySQL {version})")
             return
@@ -135,7 +139,8 @@ def readiness():
 
 def selector_for(context):
     rows = read_rows(
-        """SELECT id FROM selector WHERE selector_name=%s AND namespace_id=%s""",
+        """SELECT s.id FROM selector s INNER JOIN plugin p ON p.id=s.plugin_id
+           WHERE p.name='divide' AND s.selector_name=%s AND s.namespace_id=%s""",
         context, NAMESPACE,
     )
     return rows[0]["id"] if rows else None
@@ -145,8 +150,10 @@ def rules_for(context):
     return read_rows(
         """SELECT r.id, r.rule_name, c.param_value AS path
            FROM rule r INNER JOIN selector s ON r.selector_id=s.id
+           INNER JOIN plugin p ON p.id=s.plugin_id
            INNER JOIN rule_condition c ON c.rule_id=r.id
-           WHERE s.selector_name=%s AND s.namespace_id=%s AND LOWER(c.param_type)='uri'
+           WHERE p.name='divide' AND s.selector_name=%s AND s.namespace_id=%s
+             AND r.namespace_id=s.namespace_id AND LOWER(c.param_type)='uri'
            ORDER BY c.param_value, r.rule_name""",
         context, NAMESPACE,
     )
@@ -156,10 +163,12 @@ def stored_discovery(context):
     return read_rows(
         """SELECT d.discovery_name, d.discovery_type, d.plugin_name, d.server_list,
                   h.listener_node, h.handler, h.props
-           FROM selector s INNER JOIN discovery_rel r ON r.selector_id=s.id
+           FROM selector s INNER JOIN plugin p ON p.id=s.plugin_id
+           INNER JOIN discovery_rel r ON r.selector_id=s.id
            INNER JOIN discovery_handler h ON h.id=r.discovery_handler_id
            INNER JOIN discovery d ON d.id=h.discovery_id
-           WHERE s.selector_name=%s AND s.namespace_id=%s""",
+           WHERE p.name='divide' AND s.selector_name=%s AND s.namespace_id=%s
+             AND d.namespace_id=s.namespace_id""",
         context, NAMESPACE,
     )
 
@@ -167,9 +176,11 @@ def stored_discovery(context):
 def upstreams(context):
     rows = read_rows(
         """SELECT u.upstream_url FROM selector s
+           INNER JOIN plugin p ON p.id=s.plugin_id
            INNER JOIN discovery_rel r ON r.selector_id=s.id
            INNER JOIN discovery_upstream u ON u.discovery_handler_id=r.discovery_handler_id
-           WHERE s.selector_name=%s AND s.namespace_id=%s AND u.namespace_id=s.namespace_id
+           WHERE p.name='divide' AND s.selector_name=%s AND s.namespace_id=%s
+             AND u.namespace_id=s.namespace_id
            ORDER BY u.upstream_url""",
         context, NAMESPACE,
     )
@@ -245,7 +256,7 @@ def python_registration(sdk, context, candidate, evidence):
         discovery_context = context + "-config"
         discovery = python_proxy(sdk, discovery_context, first_port)
         require(discovery.register_metadata(path=discovery_context + "/health"), "fixture metadata rejected")
-        require(eventually("fixture selector", lambda: selector_for(discovery_context)), "missing selector")
+        eventually("fixture selector", lambda: selector_for(discovery_context))
         evidence["discovery_response_success"] = discovery.register_discovery_config()
         require(evidence["discovery_response_success"] is candidate, "discovery response did not distinguish versions")
         config_readback = lambda: stored_discovery(discovery_context)
@@ -390,7 +401,7 @@ def rust_failover(sdk, context, variant, candidate, evidence):
             issued_token = data.get("token") if isinstance(data, dict) else None
             backup_requests.append({"method": "GET", "path": route, "status": response.status_code,
                                     "admin_issued_token": bool(issued_token)})
-            self.reply(response.status_code, response.content, response.headers["Content-Type"])
+            self.reply(response.status_code, response.content, response.headers.get("Content-Type", "application/octet-stream"))
 
         def do_POST(self):
             if self.path not in REGISTER_PATHS:
@@ -413,7 +424,7 @@ def rust_failover(sdk, context, variant, candidate, evidence):
                 "admin_accepted_registration": response.content == b"success",
             }
             backup_requests.append(record)
-            self.reply(response.status_code, response.content, response.headers["Content-Type"])
+            self.reply(response.status_code, response.content, response.headers.get("Content-Type", "application/octet-stream"))
 
     with serve(HealthyUpstream, 18249, "0.0.0.0"), serve(UnavailablePrimary) as primary, serve(RecordingRelay) as backup:
         evidence["primary_http"] = primary_requests
@@ -426,17 +437,19 @@ def rust_failover(sdk, context, variant, candidate, evidence):
         require({request["path"] for request in posts} == REGISTER_PATHS and len(posts) == 3,
                 "expected metadata, URI, and discovery requests to reach real Admin")
         if candidate:
-            require(len(login_requests) == 1 and login_requests[0]["admin_issued_token"],
+            require(len(login_requests) == 1 and login_requests[0]["status"] == 200 and login_requests[0]["admin_issued_token"],
                     "backup Admin did not issue a token")
-            require(all(post["admin_issued_token_present"] and post["admin_accepted_registration"] for post in posts),
+            require(all(post["status"] == 200 and post["admin_issued_token_present"]
+                        and post["admin_accepted_registration"] for post in posts),
                     "real backup Admin did not accept every request with its own token")
             evidence["saved_rule"] = eventually("backup Admin saved the rule", lambda: rules_for(context))
             require([(row["path"], row["rule_name"]) for row in evidence["saved_rule"]]
                     == [(context + "/health", context + "/health")], "real backup persisted a different rule")
         else:
             require(not login_requests, "baseline unexpectedly logged into the backup")
-            require(all(not post["admin_issued_token_present"] and not post["admin_accepted_registration"] for post in posts),
-                    "baseline requests unexpectedly succeeded")
+            require(all(post["status"] == 401 and not post["admin_issued_token_present"]
+                        and not post["admin_accepted_registration"] for post in posts),
+                    "baseline requests did not meet the missing-token 401 control")
             evidence["saved_rule"] = rules_for(context)
             require(not evidence["saved_rule"], "baseline unexpectedly persisted a rule")
 

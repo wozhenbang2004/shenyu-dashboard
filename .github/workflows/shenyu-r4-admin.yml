@@ -65,6 +65,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$ADMIN_SHA"
           mvn -B -Prelease -Dmaven.javadoc.skip=true -Drat.skip=true -Djacoco.skip=true -DskipITs -DskipTests package -pl ./shenyu-dist/shenyu-admin-dist -am
       - name: Start Admin with MySQL
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
         run: |
           dist_dir=admin-source/shenyu-dist/shenyu-admin-dist/target
           archive=( "$dist_dir"/apache-shenyu-*.tar.gz )
@@ -73,15 +75,23 @@ jobs:
           install_dir="$RUNNER_TEMP/shenyu-admin-r4"
           mkdir -p "$install_dir"
           tar -xzf "${archive[0]}" -C "$install_dir" --strip-components=1
+          driver_dir="$HOME/.m2/repository/com/mysql/mysql-connector-j/8.3.0"
+          driver="$driver_dir/mysql-connector-j-8.3.0.jar"
+          if [ ! -f "$driver" ]; then
+            mvn -B org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get -Dartifact=com.mysql:mysql-connector-j:8.3.0 -Dtransitive=false
+          fi
+          cp "$driver" "$install_dir/lib/"
+          schema=admin-source/db/init/mysql/schema.sql
+          sha256sum "$driver" "$schema" > results/mysql-inputs.sha256
+          docker exec -i "$MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --user=root --database=shenyu' < "$schema"
           jwt_key="$(python -c 'import secrets; print(secrets.token_hex(32))')"
           echo "::add-mask::$jwt_key"
-          export JAVA_TOOL_OPTIONS="-Dshenyu.jwt.secretKey=$jwt_key"
           export SPRING_PROFILES_ACTIVE=mysql
           export SERVER_ADDRESS=127.0.0.1
           export SPRING_DATASOURCE_URL="jdbc:mysql://$MYSQL_HOST:$MYSQL_PORT/$MYSQL_DATABASE?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
           export SPRING_DATASOURCE_USERNAME="$MYSQL_USER"
           export SPRING_DATASOURCE_PASSWORD="$MYSQL_PASSWORD"
-          sh "$install_dir/bin/start.sh" > "$RUNNER_TEMP/shenyu-admin-r4-start.log" 2>&1
+          JAVA_TOOL_OPTIONS="-Dshenyu.jwt.secretKey=$jwt_key -Dshenyu.database.init_enable=false" sh "$install_dir/bin/start.sh" > "$RUNNER_TEMP/shenyu-admin-r4-start.log" 2>&1
           python .ci/shenyu-r4/verify_admin.py ready
       - name: Compare baseline and candidate using Admin readback
         run: |
