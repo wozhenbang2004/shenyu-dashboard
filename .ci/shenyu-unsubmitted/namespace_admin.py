@@ -58,7 +58,7 @@ def provision_namespaces():
     old_password = os.environ["ADMIN_PASSWORD"]
     initial = wait_for(lambda: login(old_password), 150)
     password = "Aa9!" + secrets.token_hex(7)
-    print(f"::add-mask::{password}", flush=True)
+    print(f"::add-mask::{password}", file=sys.stderr, flush=True)
     call("PUT", "/dashboardUser/modify-password/" + initial["id"], {"X-Access-Token": initial["token"]},
          json={"password": password, "oldPassword": old_password})
     headers = {"X-Access-Token": login(password)["token"]}
@@ -69,12 +69,10 @@ def provision_namespaces():
         namespace = call("POST", "/namespace/insertOrUpdate", headers,
                          json={"name": name, "description": f"{name} order service"})
         namespace_id = namespace["namespaceId"]
-        relation_ids = []
         for plugin in plugins:
-            relation = call("POST", f"/namespace-plugin/{namespace_id}/{plugin['id']}", headers)
-            relation_ids.append(relation["id"])
-        call("POST", "/namespace-plugin/enabled", headers,
-             json={"namespaceId": namespace_id, "enabled": True, "ids": relation_ids})
+            call("POST", f"/namespace-plugin/{namespace_id}/{plugin['id']}", headers)
+        call("POST", "/namespace-plugin/enabledByNamespace", headers,
+             json={"namespaceId": namespace_id, "enabled": True, "ids": [plugin["id"] for plugin in plugins]})
         namespaces[name] = namespace_id
     return namespaces, password
 
@@ -113,6 +111,10 @@ def configured_proxy(repo, context, port, namespace_ids):
         "servers": ADMIN_URL, "register_type": "http", "namespace_id": ";".join(namespace_ids),
         "props": {"username": ADMIN_USER, "password": os.environ["ADMIN_PASSWORD"]},
     }
+    GatewayConfig.discovery_config = {
+        "discovery_type": "local", "server_lists": "127.0.0.1:2181",
+        "register_path": "/orders/discovery", "plugin_name": "divide", "props": {"service": "orders"},
+    }
     return GatewayProxy()
 
 
@@ -138,6 +140,33 @@ def upstreams(context, namespace):
              AND u.namespace_id=s.namespace_id""",
         context, namespace,
     )
+
+
+def discovery(context, namespace):
+    return database(
+        """SELECT d.discovery_name, h.listener_node, h.props
+           FROM selector s INNER JOIN plugin p ON p.id=s.plugin_id
+           INNER JOIN discovery_rel r ON r.selector_id=s.id
+           INNER JOIN discovery_handler h ON h.id=r.discovery_handler_id
+           INNER JOIN discovery d ON d.id=h.discovery_id
+           WHERE p.name='divide' AND s.selector_name=%s AND s.namespace_id=%s
+             AND d.namespace_id=s.namespace_id""",
+        context, namespace,
+    )
+
+
+def expect_discovery(context, namespace):
+    rows = discovery(context, namespace)
+    assert len(rows) == 1, rows
+    row = rows[0]
+    assert row["discovery_name"] == "defaultlocal" and row["listener_node"] == "/orders/discovery", row
+    assert json.loads(row["props"]) == {"service": "orders"}, row
+    return row
+
+
+def expect_removed(context, namespace):
+    remaining = upstreams(context, namespace)
+    assert remaining == [], remaining
 
 
 def expect_rule(context, namespace, path, rule_name):
@@ -191,13 +220,51 @@ def run_variant(repo, variant, namespaces):
     print(json.dumps(payload, sort_keys=True), flush=True)
 
 
+def run_lifecycle(repo, variant, namespaces):
+    context = "/orders-lifecycle-" + variant
+    discovery_context = context + "-discovery"
+    offline_context = context + "-offline"
+    expected = ("blue", "green") if variant == "candidate" else ("blue",)
+    with backend() as port:
+        for key, namespace in namespaces.items():
+            scoped = configured_proxy(repo, discovery_context, port, [namespace])
+            path = discovery_context + "/list"
+            assert scoped.register_metadata(path=path)
+            wait_for(lambda: expect_rule(discovery_context, namespace, path, path), 20)
+            register_service(repo, offline_context, port, {key: namespace}, (key,))
+
+        proxy = configured_proxy(repo, discovery_context, port, namespaces.values())
+        assert proxy.register_discovery_config()
+        saved = {key: wait_for(lambda: expect_discovery(discovery_context, namespaces[key]), 20) for key in expected}
+        proxy = configured_proxy(repo, offline_context, port, namespaces.values())
+        assert proxy.offline_register()
+        for key in expected:
+            wait_for(lambda: expect_removed(offline_context, namespaces[key]), 20)
+
+        if variant == "baseline":
+            assert discovery(discovery_context, namespaces["green"]) == []
+            saved["green"] = None
+            expect_upstream(offline_context, namespaces["green"], port)
+        remaining = {key: upstreams(offline_context, namespace) for key, namespace in namespaces.items()}
+
+    payload = {"variant": variant, "discovery": saved, "remaining_after_offline": remaining,
+               "basis": "candidate 06 endpoint correction applied in both arms"}
+    (RESULTS / f"admin-14-lifecycle-{variant}.json").write_text(json.dumps(payload, indent=2) + "\n")
+    print(json.dumps(payload, sort_keys=True), flush=True)
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "register":
-        run_variant(Path(sys.argv[2]).resolve(), sys.argv[3], json.loads(sys.argv[4]))
+    command = sys.argv[1]
+    if command in ("register", "lifecycle"):
+        run = run_variant if command == "register" else run_lifecycle
+        run(Path(sys.argv[2]).resolve(), sys.argv[3], json.loads(sys.argv[4]))
     else:
         namespaces, password = provision_namespaces()
-        for variant, repo in zip(("baseline", "candidate"), sys.argv[1:]):
+        experiments = [("register", "baseline"), ("register", "candidate"),
+                       ("lifecycle", "baseline"), ("lifecycle", "candidate")]
+        assert len(sys.argv[1:]) == len(experiments)
+        for (case, variant), repo in zip(experiments, sys.argv[1:]):
             subprocess.run(
-                [sys.executable, __file__, "register", repo, variant, json.dumps(namespaces)],
+                [sys.executable, __file__, case, repo, variant, json.dumps(namespaces)],
                 env={**os.environ, "ADMIN_PASSWORD": password}, check=True,
             )

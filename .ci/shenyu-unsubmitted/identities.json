@@ -8,7 +8,10 @@
   "14": {
     "base": "293a9e692900606a8842bf1a6fdc872d59c8a3d2",
     "baseline_tree": "2581ab194f4fca5a336e895394bddc290b0ddc9c",
-    "candidate_tree": "4d05e2ae7d513554cb33fe253a30415bb6b0eee3",
-    "patch_sha256": "803d23494fb0883fd29043f50b455b7fafcfa3b3dfa3a9392941b2015fa71621"
+    "candidate_tree": "3629fa05eeddefecd498224922c6be735417f42d",
+    "patch_sha256": "b682a76074a9aad646a682ad568592a10fdf5f968a899e9c40e294d054f2e84d",
+    "endpoint_patch_sha256": "920abc566cc4e8e2f395f561a3f7cd725833873cc0737841ba0764f43be819e1",
+    "baseline_lifecycle_tree": "f82f86ef5870f286ecc4dd99409397293a4f6335",
+    "candidate_lifecycle_tree": "425c2a79aa449a929e2d7aa5091cc9e5b234aec5"
   }
 }

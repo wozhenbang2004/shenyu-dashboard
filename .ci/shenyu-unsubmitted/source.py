@@ -15,13 +15,21 @@ data = json.loads((control / "identities.json").read_text())[candidate_id]
 patch = control / f"{candidate_id}.patch"
 assert git(repo, "rev-parse", "HEAD") == data["base"]
 assert hashlib.sha256(patch.read_bytes()).hexdigest() == data["patch_sha256"]
-if action == "prepare" and variant == "candidate":
-    git(repo, "apply", "--index", "--check", str(patch))
-    git(repo, "apply", "--index", str(patch))
-assert git(repo, "write-tree") == data[f"{variant}_tree"]
+lifecycle = action.endswith("-lifecycle")
+patches = [patch] if variant == "candidate" else []
+if lifecycle:
+    endpoints = control / "06-endpoints.diff"
+    assert hashlib.sha256(endpoints.read_bytes()).hexdigest() == data["endpoint_patch_sha256"]
+    patches.append(endpoints)
+if action.startswith("prepare"):
+    for item in patches:
+        git(repo, "apply", "--index", "--check", str(item))
+        git(repo, "apply", "--index", str(item))
+tree = data[f"{variant}_lifecycle_tree" if lifecycle else f"{variant}_tree"]
+assert git(repo, "write-tree") == tree
 git(repo, "diff", "--exit-code")
 print(json.dumps({
     "candidate": candidate_id, "variant": variant, "base": data["base"],
-    "tree": data[f"{variant}_tree"], "patch_sha256": data["patch_sha256"] if variant == "candidate" else None,
-    "phase": action,
+    "tree": tree, "patch_sha256": data["patch_sha256"] if variant == "candidate" else None,
+    "endpoint_patch_sha256": data.get("endpoint_patch_sha256") if lifecycle else None, "phase": action,
 }))

@@ -1,5 +1,5 @@
 diff --git a/client/apache_shenyu_client/api.py b/client/apache_shenyu_client/api.py
-index d968188c93a42632a6b86d4d42307c396eeb2c53..2af1caf41e0b3a71140d43afc0e2136cb08fcabe 100644
+index d968188c93a42632a6b86d4d42307c396eeb2c53..17dcc74540c47cd0ac991c57a4f0b5f6ec2dfb83 100644
 --- a/client/apache_shenyu_client/api.py
 +++ b/client/apache_shenyu_client/api.py
 @@ -202,7 +202,6 @@ class GatewayProxy(object):
@@ -18,6 +18,22 @@ index d968188c93a42632a6b86d4d42307c396eeb2c53..2af1caf41e0b3a71140d43afc0e2136c
          if not register_flag:
              print("[ERROR],register metadata fail, app_name:{}, path:{}, contextPath:{}".format(self.app_name,
                                                                                                  path,
+@@ -291,7 +289,6 @@ class GatewayProxy(object):
+                 else:
+                     print("[SUCCESS], register discovery config success, register data is:{}".format(str(json_data)))
+                     register_flag = True
+-                    break
+         if not register_flag:
+             print("[ERROR],register discovery config fail, app_name:{}, contextPath:{}".format(self.app_name,
+                                                                                                self.context_path))
+@@ -333,7 +330,6 @@ class GatewayProxy(object):
+                 else:
+                     print("[SUCCESS], offline register success, register data is:{}".format(str(json_data)))
+                     register_flag = True
+-                    break
+         if not register_flag:
+             print("[ERROR],offline register fail, app_name:{}, contextPath:{}".format(self.app_name,
+                                                                                       self.context_path))
 diff --git a/test/test_register_namespaces.py b/test/test_register_namespaces.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..dbcf3d86a2fd24c065c2ba25aba821370acc74b9

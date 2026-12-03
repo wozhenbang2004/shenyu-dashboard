@@ -83,7 +83,7 @@ jobs:
           curl -fsSL --retry 3 https://github.com/checkstyle/checkstyle/releases/download/checkstyle-9.3/checkstyle-9.3-all.jar -o "$jar"
           printf '%s  %s\n' 02ad3307e46059a7c4f8af6c5f61f477bc5fd910e56afb145c45904c95d213ac "$jar" | sha256sum --check --strict
           python3 .github/scripts/check-new-code-quality.py --base "$JAVA_SHA" --mode enforce --checkstyle-jar "$jar" | tee ../results/checkstyle.log
-          rg -F '0 finding(s) on added lines in 1 changed file(s).' ../results/checkstyle.log
+          grep -F '0 finding(s) on added lines in 1 changed file(s).' ../results/checkstyle.log
           bash "../control/$CONTROL/with-maven-wrapper.sh" -s "$GITHUB_WORKSPACE/control/$CONTROL/maven-settings.xml" -B -ntp -pl "$MODULE" -am apache-rat:check -DskipRemoteResources=true 2>&1 | tee ../results/rat.log
           git diff --exit-code
       - uses: actions/upload-artifact@v4
@@ -216,6 +216,8 @@ jobs:
           python -m pip install 'requests==2.32.5' 'PyMySQL[rsa]==1.1.2'
           for variant in baseline candidate; do
             python "control/$CONTROL/source.py" prepare "$variant" 14 "$variant" | tee "results/source-start-$variant.json"
+            git -C "$variant" worktree add --detach "$GITHUB_WORKSPACE/lifecycle-$variant" "$PYTHON_SHA"
+            python "control/$CONTROL/source.py" prepare-lifecycle "lifecycle-$variant" 14 "$variant" | tee "results/source-lifecycle-start-$variant.json"
           done
           archive=( admin-source/shenyu-dist/shenyu-admin-dist/target/apache-shenyu-*.tar.gz )
           test "${#archive[@]}" -eq 1
@@ -239,9 +241,10 @@ jobs:
           export SPRING_DATASOURCE_USERNAME="$MYSQL_USER"
           export SPRING_DATASOURCE_PASSWORD="$MYSQL_PASSWORD"
           JAVA_TOOL_OPTIONS="-Dshenyu.jwt.secretKey=$jwt_key -Dshenyu.database.init_enable=false" sh "$dir/bin/start.sh" > "$RUNNER_TEMP/namespace-admin-start.log" 2>&1
-          python "control/$CONTROL/namespace_admin.py" baseline candidate 2>&1 | tee results/namespace-admin.log
+          python "control/$CONTROL/namespace_admin.py" baseline candidate lifecycle-baseline lifecycle-candidate | tee results/namespace-admin.log
           for variant in baseline candidate; do
             python "control/$CONTROL/source.py" verify "$variant" 14 "$variant" | tee "results/source-end-$variant.json"
+            python "control/$CONTROL/source.py" verify-lifecycle "lifecycle-$variant" 14 "$variant" | tee "results/source-lifecycle-end-$variant.json"
           done
       - uses: actions/upload-artifact@v4
         if: always()
