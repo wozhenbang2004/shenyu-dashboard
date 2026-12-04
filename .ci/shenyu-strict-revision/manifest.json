@@ -1,0 +1,180 @@
+{
+  "base": "ec6d9d644547c4453afc33a29f6f99d5d4fb88c7",
+  "cases": {
+    "03": {
+      "source": [
+        "src/utils/requestSample.js"
+      ],
+      "tests": [
+        "src/utils/requestSample.test.js",
+        "src/routes/Plugin/Common/ImportConditionsModal.test.js"
+      ],
+      "baseline_failures": [
+        "preserves shell quoting for a double-quoted header: literal backslashes",
+        "preserves shell quoting for a double-quoted header: line continuation",
+        "imports literal backslashes from a double-quoted curl header"
+      ],
+      "mutation": {
+        "target": "src/utils/requestSample.js",
+        "old": "[\"$\", \"`\", '\"', \"\\\\\"].includes(next)",
+        "new": "[\"$\", \"`\", \"\\\\\"].includes(next)",
+        "failures": [
+          "keeps quoted spaces and escaped quotes in header values",
+          "preserves shell quoting for a double-quoted header: escaped quotes and backslashes",
+          "imports literal backslashes from a double-quoted curl header"
+        ]
+      },
+      "baseline": {
+        "sha256": "880083f00717a775b4e8a49d61dbfb6ff1aadea8fb7600e4bddfe712917f68b8",
+        "tree": "f8453bc7e0596c9bcdc09666cd3c2b2b59ad8ece"
+      },
+      "candidate": {
+        "sha256": "d4bd644324a8410e6062ef59b2d4d4f14ac7e2de1408d41ed0fcd85ff458c704",
+        "tree": "a5cc197e63a18c58423d2116bfb3398761ec8a88"
+      }
+    },
+    "15": {
+      "source": [
+        "src/routes/System/Role/index.js"
+      ],
+      "tests": [
+        "src/routes/System/Role/EditSelection.test.js"
+      ],
+      "baseline_failures": [
+        "sends one update for the latest role when an older edit response arrives last",
+        "sends one create and no update when a pending edit finishes after opening the create form"
+      ],
+      "mutation": {
+        "target": "src/routes/System/Role/index.js",
+        "old": "    this.editRequest = null;\n",
+        "new": "",
+        "failures": [
+          "sends one create and no update when a pending edit finishes after opening the create form"
+        ]
+      },
+      "baseline": {
+        "sha256": "d9eab063d4ea91981307c4e6cffe3cb83850778d074c4b920783d1aee8556dd9",
+        "tree": "ca42b6c897b10c60ff22fccf9a953243bbf82a62"
+      },
+      "candidate": {
+        "sha256": "e55d915af00401ac1221eb302c0b821ea229f3b9d888df0662d75d4b0d2eaaa4",
+        "tree": "440e61f97165c5cc24a83471fda15ea033d3015f"
+      }
+    },
+    "16": {
+      "source": [
+        "src/routes/System/User/index.js",
+        "src/models/manage.js"
+      ],
+      "tests": [
+        "src/routes/System/User/Deletion.test.js"
+      ],
+      "baseline_failures": [
+        "reloads a populated page after deleting one of 13 matching users"
+      ],
+      "mutation": {
+        "target": "src/models/manage.js",
+        "old": "const lastPage = Math.max(1, page.totalPage);",
+        "new": "const lastPage = 1;",
+        "failures": [
+          "reloads a populated page after deleting one of 14 matching users",
+          "keeps a valid filtered page when deleting a selection from an earlier search"
+        ]
+      },
+      "baseline": {
+        "sha256": "356ca2e69aeeb574d7209fab85847c8b4357ec07e56b83590c4b061f6ef9b679",
+        "tree": "49653322ee3d18ecb9e183df40ffafe4a01577c4"
+      },
+      "candidate": {
+        "sha256": "ed684464111b7ac6f75b722ea33100d9e922299207d60644dc21797de0055f8a",
+        "tree": "cf36a187de23b0b3ae05ba374511afd4ec3e0de2"
+      }
+    },
+    "17": {
+      "source": [
+        "src/routes/Document/components/ImportSwaggerModal.js"
+      ],
+      "tests": [
+        "src/routes/Document/components/ImportSwaggerModal.test.js"
+      ],
+      "baseline_failures": [
+        "sends one import while pending and allows a retry after failure"
+      ],
+      "mutation": {
+        "target": "src/routes/Document/components/ImportSwaggerModal.js",
+        "old": "          this.importInFlight = false;\n",
+        "new": "",
+        "failures": [
+          "sends one import while pending and allows a retry after failure"
+        ]
+      },
+      "baseline": {
+        "sha256": "93e8ccdd6766536cd56d25373ea6eb6406eb6003ef6c2bc69140fc829d9764bc",
+        "tree": "a0ae59bddd3aa2326fe154a49383e8c85a653876"
+      },
+      "candidate": {
+        "sha256": "b3df71d557f33539f2d7d316a843f1df555cf241d02786100d6505ed50ff0ba0",
+        "tree": "63be8fba33fb75ea7b2b9b8d4742512ba2668de7"
+      }
+    },
+    "18": {
+      "source": [
+        "src/routes/Document/ApiDoc.js"
+      ],
+      "tests": [
+        "src/routes/Document/ApiDoc.selection.test.js"
+      ],
+      "baseline_failures": [
+        "removes previous project actions while the selected project is loading",
+        "clears the previous API and its actions while loading another API that fails"
+      ],
+      "mutation": {
+        "target": "src/routes/Document/ApiDoc.js",
+        "old": "    setApiDetail({});\n",
+        "new": "",
+        "failures": [
+          "clears the previous API and its actions while loading another API that fails"
+        ]
+      },
+      "baseline": {
+        "sha256": "6b2bdf174be26d238d3561a8d964a58782e355d26fec01791b0d0d927bbb87e1",
+        "tree": "b37bf1a6996a4a1cc3cc137bc6149d8ec33234e6"
+      },
+      "candidate": {
+        "sha256": "4111cb8890bd8990aca44d3d8529b164dedf240f0e44d3f05cb3dba85ecd5caa",
+        "tree": "be0de724da78f03bf15639a6b1e3dc316b34f7cb"
+      }
+    },
+    "19": {
+      "source": [
+        "src/routes/System/Scale/PolicyModal.js",
+        "src/locales/en-US.json",
+        "src/locales/zh-CN.json"
+      ],
+      "tests": [
+        "src/components/ui/ScalePolicyForm.test.js"
+      ],
+      "baseline_failures": [
+        "blocks a time window ending at 2026-07-01 10:20:30 and saves it after correction",
+        "blocks a time window ending at 2026-07-01 09:20:30 and saves it after correction",
+        "rejects a changed start after the unchanged end and saves after correction"
+      ],
+      "mutation": {
+        "target": "src/routes/System/Scale/PolicyModal.js",
+        "old": "const start = form.getFieldValue(\"beginTime\");",
+        "new": "const start = parsePolicyTime(beginTime);",
+        "failures": [
+          "rejects a changed start after the unchanged end and saves after correction"
+        ]
+      },
+      "baseline": {
+        "sha256": "b51a09bb5beedc7d076a11da9da716ddaf8c8fd1856cd88a7ad9404fb3dff006",
+        "tree": "d95eebee8166572c185d73d4fb15fae258d825ec"
+      },
+      "candidate": {
+        "sha256": "862ce51f3b5f47e338dfcd23f3afffde0563d711f5bb9c5a2ada9d2637289416",
+        "tree": "fca935f24e8a8f53fab65fbfaf6fee9d2d4cc6f1"
+      }
+    }
+  }
+}

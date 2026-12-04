@@ -1,0 +1,198 @@
+diff --git a/src/routes/Document/ApiDoc.selection.test.js b/src/routes/Document/ApiDoc.selection.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..6be1979a669ea725b8c166c92bf3bbd07cb2f8e5
+--- /dev/null
++++ b/src/routes/Document/ApiDoc.selection.test.js
+@@ -0,0 +1,192 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import React from "react";
++import {
++  act,
++  fireEvent,
++  render,
++  screen,
++  waitFor,
++  within,
++} from "@testing-library/react";
++import {
++  deleteApi,
++  getRootTag,
++  getTagDetail,
++  getApi,
++  getApiDetail,
++  getApiMockRequest,
++} from "../../services/api";
++import { message } from "../../components/ui/feedback";
++import ConnectedApiDoc from "./ApiDoc";
++
++jest.mock("../../utils/IntlUtils", () => ({ getIntlContent: (key) => key }));
++jest.mock("./components/ApiDebug", () => () => null);
++jest.mock("../../components/ui/feedback", () => ({
++  message: { error: jest.fn(), success: jest.fn() },
++}));
++jest.mock("../../services/api", () => ({
++  getRootTag: jest.fn(),
++  getTagDetail: jest.fn(),
++  getApi: jest.fn(),
++  getApiDetail: jest.fn(),
++  getApiMockRequest: jest.fn(),
++  deleteApi: jest.fn(),
++}));
++
++const ApiDoc = ConnectedApiDoc.WrappedComponent;
++beforeEach(() => jest.resetAllMocks());
++
++it("removes previous project actions while the selected project is loading", async () => {
++  getRootTag.mockResolvedValue({
++    code: 200,
++    data: [
++      { id: "inventory", name: "Inventory" },
++      { id: "orders", name: "Orders" },
++    ],
++  });
++  getApi.mockResolvedValue({ code: 200, data: { dataList: [] } });
++  let finishLoading;
++  getTagDetail.mockImplementation((id) =>
++    id === "orders"
++      ? new Promise((resolve) => {
++          finishLoading = resolve;
++        })
++      : Promise.resolve({ code: 200, data: { id, name: "Inventory" } }),
++  );
++  render(<ApiDoc dispatch={jest.fn()} />);
++  await screen.findByRole("heading", { name: "Inventory" });
++  expect(
++    screen.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  ).toBeTruthy();
++
++  fireEvent.click(screen.getByText("Orders"));
++  expect(getTagDetail).toHaveBeenLastCalledWith("orders");
++  expect(screen.queryByRole("heading", { name: "Inventory" })).toBeNull();
++  expect(
++    screen.queryByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  ).toBeNull();
++
++  await act(async () => {
++    finishLoading({ code: 200, data: { id: "orders", name: "Orders" } });
++  });
++  expect(screen.getByRole("heading", { name: "Orders" })).toBeTruthy();
++  expect(
++    screen.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  ).toBeTruthy();
++});
++
++function apiData(id) {
++  return {
++    id,
++    apiPath: `/${id}`,
++    httpMethod: 0,
++    apiDesc: `Description for ${id}`,
++    tags: [{ name: "Inventory" }],
++  };
++}
++
++async function openApiTree() {
++  const replies = new Map();
++  getRootTag.mockResolvedValue({
++    code: 200,
++    data: [{ id: "inventory", name: "Inventory" }],
++  });
++  getTagDetail.mockResolvedValue({
++    code: 200,
++    data: { id: "inventory", name: "Inventory" },
++  });
++  getApi.mockResolvedValue({
++    code: 200,
++    data: { dataList: ["api-a", "api-b", "api-c"].map(apiData) },
++  });
++  getApiDetail.mockImplementation(
++    (id) =>
++      new Promise((resolve) => {
++        replies.set(id, resolve);
++      }),
++  );
++  getApiMockRequest.mockResolvedValue({ code: 200, data: {} });
++  deleteApi.mockResolvedValue({ code: 200 });
++  render(<ApiDoc dispatch={jest.fn()} />);
++  const tree = await screen.findByRole("tree");
++  const project = within(tree)
++    .getByText("Inventory")
++    .closest('[role="treeitem"]');
++  fireEvent.click(within(project).getByRole("button"));
++  await within(tree).findByText("/api-a");
++
++  return {
++    select: (id) => fireEvent.click(within(tree).getByText(`/${id}`)),
++    reply: (id, response = { code: 200, data: apiData(id) }) =>
++      act(async () => replies.get(id)(response)),
++  };
++}
++
++function expectNoApiActions() {
++  expect(
++    screen.queryByRole("button", { name: "SHENYU.BUTTON.SYSTEM.EDIT" }),
++  ).toBeNull();
++  expect(
++    screen.queryByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  ).toBeNull();
++}
++
++it("clears the previous API and its actions while loading another API that fails", async () => {
++  const { select, reply } = await openApiTree();
++  select("api-a");
++  await reply("api-a");
++  expect(screen.getByText("Description for api-a")).toBeTruthy();
++  expect(
++    screen.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  ).toBeTruthy();
++
++  select("api-b");
++  expect(getApiDetail).toHaveBeenLastCalledWith("api-b");
++  expect(screen.queryByText("Description for api-a")).toBeNull();
++  expectNoApiActions();
++
++  await reply("api-b", { code: 500, message: "Could not load api-b" });
++  expect(message.error).toHaveBeenCalledWith("Could not load api-b");
++  expectNoApiActions();
++  expect(deleteApi).not.toHaveBeenCalled();
++});
++
++it("keeps the selected API's delete action when an older API response arrives later", async () => {
++  const { select, reply } = await openApiTree();
++  select("api-a");
++  await reply("api-a");
++  select("api-b");
++  select("api-c");
++  await reply("api-c");
++  await reply("api-b");
++
++  expect(screen.getByText("Description for api-c")).toBeTruthy();
++  expect(screen.queryByText("Description for api-b")).toBeNull();
++  expect(getApiMockRequest.mock.calls).toEqual([["api-a"], ["api-c"]]);
++  fireEvent.click(
++    screen.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  );
++  const confirmation = (
++    await screen.findByText("SHENYU.COMMON.DELETE")
++  ).closest(".semi-popconfirm");
++  fireEvent.click(
++    within(confirmation).getByRole("button", { name: "SHENYU.COMMON.SURE" }),
++  );
++  await waitFor(() => expect(deleteApi.mock.calls).toEqual([[["api-c"]]]));
++});

@@ -1,0 +1,210 @@
+diff --git a/src/routes/System/Role/EditSelection.test.js b/src/routes/System/Role/EditSelection.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..8a5ca0dafd1b9dd0e680016d01b702984d7b0308
+--- /dev/null
++++ b/src/routes/System/Role/EditSelection.test.js
+@@ -0,0 +1,204 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import "regenerator-runtime/runtime";
++import React from "react";
++import {
++  act,
++  fireEvent,
++  render,
++  screen,
++  waitFor,
++  within,
++} from "@testing-library/react";
++import { createMemoryHistory } from "history";
++import { Provider } from "react-redux";
++import createApp from "../../../runtime/createApp";
++import createLoading from "../../../utils/loading";
++import role from "../../../models/role";
++import fetch from "../../../utils/fetch";
++import Role from "./index";
++
++jest.mock("../../../utils/fetch", () => jest.fn());
++jest.mock(
++  "../../../utils/AuthButton",
++  () =>
++    ({ children }) =>
++      typeof children === "function" ? children({}) : children,
++);
++jest.mock("../../../utils/IntlUtils", () => ({ getIntlContent: (key) => key }));
++jest.mock("../../../components/ui/feedback", () => ({
++  message: { success: jest.fn(), warn: jest.fn() },
++}));
++
++const roles = [
++  { id: "reader", roleName: "Reader", description: "Read orders" },
++  { id: "operator", roleName: "Operator", description: "Manage orders" },
++];
++const tree = [
++  {
++    id: "orders",
++    title: "Orders",
++    isLeaf: false,
++    children: [
++      { id: "read-orders", title: "Read", isLeaf: true },
++      { id: "update-orders", title: "Update", isLeaf: true },
++    ],
++  },
++];
++
++function ok(data) {
++  return { status: 200, json: async () => ({ code: 200, data }) };
++}
++
++async function openRoles() {
++  const detailReplies = new Map();
++  fetch.mockImplementation((url, options) => {
++    const path = new URL(url, window.location.href).pathname;
++    if (options.method !== "GET") return Promise.resolve(ok());
++    if (path === "/role") {
++      return Promise.resolve(
++        ok({
++          page: { totalCount: roles.length },
++          dataList: roles.map((entry) => ({ ...entry })),
++        }),
++      );
++    }
++    if (path === "/role/getAllRoles") return Promise.resolve(ok(roles));
++    return new Promise((resolve) => {
++      detailReplies.set(path, resolve);
++    });
++  });
++
++  const app = createApp({ history: createMemoryHistory() });
++  app.use(createLoading());
++  app.model(role);
++  app.model({ namespace: "global", state: { language: "en-US" } });
++  app.model({ namespace: "resource", state: {} });
++  app.start();
++  const store = app._store; // eslint-disable-line no-underscore-dangle
++  render(
++    <Provider store={store}>
++      <Role />
++    </Provider>,
++  );
++  await screen.findByText("Reader");
++
++  return (id) =>
++    act(async () => {
++      const sysRole = roles.find((entry) => entry.id === id);
++      detailReplies.get(`/role/${id}`)(
++        ok({
++          sysRole,
++          allPermissionInfo: { treeList: tree },
++          rolePermissionList: [
++            id === "reader" ? "read-orders" : "update-orders",
++          ],
++        }),
++      );
++    });
++}
++
++function edit(name) {
++  const row = screen.getByText(name).closest("tr");
++  fireEvent.click(
++    within(row).getByRole("button", { name: "SHENYU.SYSTEM.EDITOR" }),
++  );
++}
++
++function writes() {
++  return fetch.mock.calls
++    .filter(([, options]) => options.method !== "GET")
++    .map(([url, { method, body }]) => ({
++      path: new URL(url, window.location.href).pathname,
++      method,
++      body: JSON.parse(body),
++    }));
++}
++
++beforeEach(() => fetch.mockReset());
++
++it("sends one update for the latest role when an older edit response arrives last", async () => {
++  const reply = await openRoles();
++  edit("Reader");
++  edit("Operator");
++  await reply("operator");
++  const dialog = within(await screen.findByRole("dialog"));
++  expect(
++    dialog.getByPlaceholderText("SHENYU.SYSTEM.ROLE.INPUT.NAME").value,
++  ).toBe("Operator");
++  await reply("reader");
++
++  fireEvent.change(
++    dialog.getByPlaceholderText("SHENYU.SYSTEM.ROLE.INPUT.DESCRIPTION"),
++    {
++      target: { value: "Manage orders and returns" },
++    },
++  );
++  fireEvent.click(dialog.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++
++  await waitFor(() =>
++    expect(writes()).toEqual([
++      {
++        path: "/role/operator",
++        method: "PUT",
++        body: {
++          roleName: "Operator",
++          description: "Manage orders and returns",
++          currentPermissionIds: ["update-orders", "orders"],
++        },
++      },
++    ]),
++  );
++  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
++  expect(writes()).toHaveLength(1);
++});
++
++it("sends one create and no update when a pending edit finishes after opening the create form", async () => {
++  const reply = await openRoles();
++  edit("Reader");
++  fireEvent.click(
++    screen.getByRole("button", { name: "SHENYU.SYSTEM.ADDDATA" }),
++  );
++  const dialog = within(await screen.findByRole("dialog"));
++  fireEvent.change(
++    dialog.getByPlaceholderText("SHENYU.SYSTEM.ROLE.INPUT.NAME"),
++    {
++      target: { value: "Auditor" },
++    },
++  );
++  fireEvent.change(
++    dialog.getByPlaceholderText("SHENYU.SYSTEM.ROLE.INPUT.DESCRIPTION"),
++    {
++      target: { value: "Review orders" },
++    },
++  );
++  await reply("reader");
++  fireEvent.click(dialog.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++
++  await waitFor(() =>
++    expect(writes()).toEqual([
++      {
++        path: "/role",
++        method: "POST",
++        body: { roleName: "Auditor", description: "Review orders" },
++      },
++    ]),
++  );
++  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
++  expect(writes()).toHaveLength(1);
++});
