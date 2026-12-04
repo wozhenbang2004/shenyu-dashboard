@@ -1,0 +1,271 @@
+{
+  "base": "ec6d9d644547c4453afc33a29f6f99d5d4fb88c7",
+  "patches": {
+    "03/candidate.patch": "d4bd644324a8410e6062ef59b2d4d4f14ac7e2de1408d41ed0fcd85ff458c704",
+    "15/candidate.patch": "47f3ad4300f25dac27280b6c93e97519045bff258733c07ffc70c94b4c5c9f1b",
+    "16/candidate.patch": "4583da7fbc65c0630245bd0c15d1aac69b72425d37a7ba300fca130c724bbd6f",
+    "17/before-branch-fix.patch": "228043e806a3414e73fdabc879d7e2f9e0a6037ff5edfc1e446af023ff90ad12",
+    "17/before-selection-fix.patch": "76b2d2d38d89f5b19a6dffd3e2e541b70eabfac05595b2c21c32787ee0ee129c",
+    "17/candidate.patch": "88c611dd648c7be360883ef26af4aa46d63d73181709fdb4443e06664ef33698",
+    "17/previous.patch": "ee39b20a5baf788eca0f2d8201e7f8f770f87fcf73860ff1d1829a0f3cd8e5a9",
+    "17/root-only.patch": "f11fb0b0ea86ecfdd0fa4f29fa26f9fd7776555ce9cb42db7f08f503ce93c594",
+    "17/tree-test-only.patch": "15dae93df7ec5a5e6caa7591220d20583c212d61a2063fd5a7a7ed2ba43e5e0f",
+    "17/untouched-test-only.patch": "38a0b7b9923bbabe5c8678e8680061b82c66730bca42fd5e2b4be5f068368fcb",
+    "18/candidate.patch": "b4454fa9c43643933f2f952a419f7be592a655b6c22973f2a76acfc093977459",
+    "19/candidate.patch": "862ce51f3b5f47e338dfcd23f3afffde0563d711f5bb9c5a2ada9d2637289416"
+  },
+  "combined": [
+    "03",
+    "15",
+    "16",
+    "17",
+    "18",
+    "19"
+  ],
+  "combined_tree": "a30631ee9a486d9c56e21ed6d4f352b9f15c87fb",
+  "comparisons": {
+    "upstream-modal": {
+      "patches": [
+        "17/untouched-test-only.patch"
+      ],
+      "tree": "b5b04fd2663595a907847c0eb40191e967c995e5",
+      "tests": 2,
+      "fails": [
+        "sends one import while pending and allows a retry after failure",
+        "keeps a reopened dialog available and ignores the old import completion"
+      ]
+    },
+    "previous": {
+      "patches": [
+        "17/previous.patch",
+        "17/tree-test-only.patch"
+      ],
+      "tree": "1e85aacb306d1343df98762208810de7db03d9b8",
+      "tests": 21,
+      "fails": [
+        "adds the project from a dismissed import and keeps the selected API",
+        "keeps the newer project list when the older refresh replies last",
+        "refreshes a dismissed import after the current refresh selects the first project",
+        "updates an expanded imported project while leaving another API selected",
+        "keeps imported APIs when an older branch load finishes afterward",
+        "keeps the selected operation when its reimport replaces the API record",
+        "keeps the imported project when a tag edit saves after rendering",
+        "does not restore a deleted project from an older import refresh",
+        "keeps the imported project when a tag edit saves in the same render",
+        "keeps the edited API selected when an import replaces its record",
+        "keeps an earlier import when its project list succeeds after another refresh fails",
+        "keeps an earlier import when its API list succeeds after another refresh fails",
+        "keeps a saved API path when an earlier list returns its old path",
+        "keeps the first API list while refreshing the same project",
+        "keeps the first API list while refreshing another project"
+      ]
+    },
+    "root-only": {
+      "patches": [
+        "17/root-only.patch",
+        "17/tree-test-only.patch"
+      ],
+      "tree": "6163a61a883f681766db34bb035f293b8b8007f8",
+      "tests": 21,
+      "fails": [
+        "updates an expanded imported project while leaving another API selected",
+        "keeps imported APIs when an older branch load finishes afterward",
+        "keeps the selected operation when its reimport replaces the API record",
+        "keeps the imported project when a tag edit saves after rendering",
+        "keeps the imported project when a tag edit saves in the same render",
+        "keeps the edited API selected when an import replaces its record",
+        "keeps an earlier import when its project list succeeds after another refresh fails",
+        "keeps an earlier import when its API list succeeds after another refresh fails",
+        "keeps a saved API path when an earlier list returns its old path",
+        "keeps the first API list while refreshing the same project",
+        "keeps the first API list while refreshing another project"
+      ]
+    },
+    "before-selection-fix": {
+      "patches": [
+        "17/before-selection-fix.patch",
+        "17/tree-test-only.patch"
+      ],
+      "tree": "6e93d558073843b011ebbf00b464532840b2735b",
+      "fails": [
+        "keeps the imported project when a tag edit saves in the same render",
+        "keeps the edited API selected when an import replaces its record",
+        "keeps an earlier import when its project list succeeds after another refresh fails",
+        "keeps an earlier import when its API list succeeds after another refresh fails",
+        "keeps a saved API path when an earlier list returns its old path",
+        "keeps the first API list while refreshing the same project",
+        "keeps the first API list while refreshing another project"
+      ],
+      "tests": 21
+    },
+    "before-branch-fix": {
+      "patches": [
+        "17/before-branch-fix.patch",
+        "17/tree-test-only.patch"
+      ],
+      "tree": "7de18dff2e89b3a7dd93b320e7e47e22bbf05839",
+      "fails": [
+        "keeps a saved API path when an earlier list returns its old path",
+        "keeps the first API list while refreshing the same project",
+        "keeps the first API list while refreshing another project"
+      ],
+      "tests": 21
+    },
+    "candidate": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "tree": "62a2faee45a5b745ec76f454950aa478802884ab",
+      "tests": 21,
+      "fails": []
+    },
+    "close-reopened-dialog": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/ImportSwaggerModal.js",
+        "from": "if (isCurrentImport) onOk?.(values);",
+        "to": "onOk?.(values);"
+      },
+      "tests": 21,
+      "fails": [
+        "keeps a reopened dialog available and ignores the old import completion"
+      ]
+    },
+    "commit-old-list": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "      if (request.order < refresh.applied) return;\n",
+        "to": ""
+      },
+      "tests": 21,
+      "fails": [
+        "does not restore a deleted project from an older import refresh"
+      ]
+    },
+    "refresh-over-foreground": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "    if (keepSelection && pending && !pending.keepSelection) {\n      // Let the foreground refresh select its first project before adding background results.\n      importedProjects.forEach((project) => pending.projects.add(project));\n      return;\n    }\n",
+        "to": ""
+      },
+      "tests": 21,
+      "fails": [
+        "refreshes a dismissed import after the current refresh selects the first project"
+      ]
+    },
+    "skip-imported-apis": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "              if (root.children || nodeRequests.current.has(root.id)) {\n                return loadNode(root, true);\n              }\n",
+        "to": ""
+      },
+      "tests": 21,
+      "fails": [
+        "updates an expanded imported project while leaving another API selected",
+        "keeps imported APIs when an older branch load finishes afterward",
+        "keeps the selected operation when its reimport replaces the API record",
+        "keeps the edited API selected when an import replaces its record",
+        "keeps an earlier import when its project list succeeds after another refresh fails",
+        "keeps an earlier import when its API list succeeds after another refresh fails",
+        "keeps a saved API path when an earlier list returns its old path",
+        "keeps the first API list while refreshing the same project",
+        "keeps the first API list while refreshing another project"
+      ]
+    },
+    "commit-old-apis": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "      if (request.order < branch.applied) return;\n",
+        "to": ""
+      },
+      "tests": 21,
+      "fails": [
+        "keeps imported APIs when an older branch load finishes afterward"
+      ]
+    },
+    "match-only-path": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "              api.apiPath === selected.apiPath &&\n              api.httpMethod === selected.httpMethod,",
+        "to": "              api.apiPath === selected.apiPath,"
+      },
+      "tests": 21,
+      "fails": [
+        "keeps the selected operation when its reimport replaces the API record"
+      ]
+    },
+    "apply-edit-snapshot": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "setTreeData((nodes) => updateTreeNodes(nodes, data.id, changes).nodes);",
+        "to": "setTreeData(updateTreeNodes(treeDataRef.current, data.id, changes).nodes);"
+      },
+      "fails": [
+        "keeps the imported project when a tag edit saves in the same render"
+      ],
+      "tests": 21
+    },
+    "discard-successful-api": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "if (request.order < branch.applied) return;",
+        "to": "if (request.order !== branch.started) return;"
+      },
+      "fails": [
+        "keeps the first API list while refreshing the same project"
+      ],
+      "tests": 21
+    },
+    "repeat-imported-project": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "        projects.clear();\n",
+        "to": ""
+      },
+      "fails": [
+        "keeps the first API list while refreshing another project"
+      ],
+      "tests": 21
+    },
+    "overwrite-saved-api-path": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "const api = { ...item, ...request.edits.get(item.id) };",
+        "to": "const api = item;"
+      },
+      "fails": [
+        "keeps a saved API path when an earlier list returns its old path"
+      ],
+      "tests": 21
+    }
+  }
+}

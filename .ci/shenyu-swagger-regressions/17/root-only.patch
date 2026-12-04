@@ -1,0 +1,382 @@
+diff --git a/src/routes/Document/components/ImportSwaggerModal.js b/src/routes/Document/components/ImportSwaggerModal.js
+index 783de45e00ac41ac36181424fef7b76671148fe7..a4319abfa25b30b538810fef99dafa68b68540bd 100644
+--- a/src/routes/Document/components/ImportSwaggerModal.js
++++ b/src/routes/Document/components/ImportSwaggerModal.js
+@@ -31,6 +31,7 @@ class ImportSwaggerModal extends Component {
+     form: PropTypes.object,
+     visible: PropTypes.bool,
+     onOk: PropTypes.func,
++    onImported: PropTypes.func,
+     onCancel: PropTypes.func,
+     currentProjectName: PropTypes.string,
+   };
+@@ -40,9 +41,15 @@ class ImportSwaggerModal extends Component {
+     currentProjectName: "",
+     form: null,
+     onOk: null,
++    onImported: null,
+     onCancel: null,
+   };
+ 
++  constructor(props) {
++    super(props);
++    this.state = { importing: false };
++  }
++
+   componentDidUpdate(prevProps) {
+     // initialValue only applies on first field registration, so sync on open
+     if (this.props.visible && !prevProps.visible) {
+@@ -51,13 +58,23 @@ class ImportSwaggerModal extends Component {
+     }
+   }
+ 
++  handleCancel = (event) => {
++    this.importInFlight = null;
++    this.setState({ importing: false });
++    this.props.onCancel?.(event);
++  };
++
+   handleSubmit = () => {
+     const {
+       onOk,
++      onImported,
+       form: { validateFieldsAndScroll },
+     } = this.props;
+     validateFieldsAndScroll(async (err, values) => {
+-      if (!err) {
++      if (!err && !this.importInFlight) {
++        const request = Symbol("Swagger import");
++        this.importInFlight = request;
++        this.setState({ importing: true });
+         try {
+           const res = await importSwagger(values);
+           if (res.code !== 200) {
+@@ -70,7 +87,9 @@ class ImportSwaggerModal extends Component {
+               res.message ||
+                 getIntlContent("SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.SUCCESS"),
+             );
+-            onOk?.(values);
++            const isCurrentImport = this.importInFlight === request;
++            if (isCurrentImport) onOk?.(values);
++            onImported?.(isCurrentImport);
+           }
+         } catch (error) {
+           message.error(
+@@ -78,13 +97,19 @@ class ImportSwaggerModal extends Component {
+               "SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.NETWORK.ERROR",
+             ),
+           );
++        } finally {
++          if (this.importInFlight === request) {
++            this.importInFlight = null;
++            this.setState({ importing: false });
++          }
+         }
+       }
+     });
+   };
+ 
+   render() {
+-    const { onCancel, form, visible, currentProjectName } = this.props;
++    const { form, visible, currentProjectName } = this.props;
++    const { importing } = this.state;
+     const { getFieldDecorator } = form;
+     const formItemLayout = {
+       labelCol: {
+@@ -100,8 +125,10 @@ class ImportSwaggerModal extends Component {
+         visible={visible}
+         okText={getIntlContent("SHENYU.COMMON.SURE")}
+         cancelText={getIntlContent("SHENYU.COMMON.CALCEL")}
+-        onCancel={onCancel}
++        onCancel={this.handleCancel}
+         onOk={this.handleSubmit}
++        confirmLoading={importing}
++        okButtonProps={{ disabled: importing }}
+         keepDOM
+         lazyRender={false}
+         title={getIntlContent("SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.TITLE")}
+diff --git a/src/routes/Document/components/ImportSwaggerModal.test.js b/src/routes/Document/components/ImportSwaggerModal.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..e73954ecc73f29a4f5e4747b7042c7e1d9494eb2
+--- /dev/null
++++ b/src/routes/Document/components/ImportSwaggerModal.test.js
+@@ -0,0 +1,151 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements. See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License. You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import React from "react";
++import {
++  act,
++  fireEvent,
++  render,
++  screen,
++  waitFor,
++} from "@testing-library/react";
++import { importSwagger } from "../../../services/api";
++import ImportSwaggerModal from "./ImportSwaggerModal";
++
++jest.mock("../../../services/api", () => ({ importSwagger: jest.fn() }));
++jest.mock("../../../utils/IntlUtils", () => ({ getIntlContent: (key) => key }));
++jest.mock("../../../components/ui/feedback", () => ({
++  message: { error: jest.fn(), success: jest.fn() },
++}));
++
++it("sends one import while pending and allows a retry after failure", async () => {
++  let finishImport;
++  importSwagger
++    .mockImplementationOnce(
++      () =>
++        new Promise((resolve) => {
++          finishImport = resolve;
++        }),
++    )
++    .mockResolvedValue({ code: 200 });
++  const onOk = jest.fn();
++  render(
++    <ImportSwaggerModal visible currentProjectName="Inventory" onOk={onOk} />,
++  );
++  fireEvent.change(
++    screen.getByLabelText("SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.URL"),
++    { target: { value: "http://inventory.example.test/v3/api-docs" } },
++  );
++  const confirm = screen.getByRole("button", { name: "SHENYU.COMMON.SURE" });
++  fireEvent.click(confirm);
++  await waitFor(() => expect(importSwagger).toHaveBeenCalledTimes(1));
++
++  await act(async () => fireEvent.click(confirm));
++  expect(importSwagger).toHaveBeenCalledTimes(1);
++
++  await act(async () => finishImport({ code: 500, message: "Import failed" }));
++  expect(onOk).not.toHaveBeenCalled();
++  fireEvent.click(confirm);
++  await waitFor(() => expect(onOk).toHaveBeenCalledTimes(1));
++  expect(importSwagger).toHaveBeenCalledTimes(2);
++  expect(importSwagger).toHaveBeenLastCalledWith({
++    projectName: "Inventory",
++    swaggerUrl: "http://inventory.example.test/v3/api-docs",
++  });
++});
++
++it("keeps a reopened dialog available and ignores the old import completion", async () => {
++  importSwagger.mockReset();
++  let replyFirst;
++  let replySecond;
++  importSwagger
++    .mockImplementationOnce(
++      () =>
++        new Promise((resolve) => {
++          replyFirst = resolve;
++        }),
++    )
++    .mockImplementationOnce(
++      () =>
++        new Promise((resolve) => {
++          replySecond = resolve;
++        }),
++    );
++  const onOk = jest.fn();
++  const onImported = jest.fn();
++  const onCancel = jest.fn();
++  const { rerender } = render(
++    <ImportSwaggerModal
++      visible
++      currentProjectName="Inventory"
++      onOk={onOk}
++      onImported={onImported}
++      onCancel={onCancel}
++    />,
++  );
++  const urlKey = "SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.URL";
++  const confirmKey = "SHENYU.COMMON.SURE";
++  fireEvent.change(screen.getByLabelText(urlKey), {
++    target: { value: "http://inventory.example.test/v3/api-docs" },
++  });
++  fireEvent.click(screen.getByRole("button", { name: confirmKey }));
++  await waitFor(() => expect(importSwagger).toHaveBeenCalledTimes(1));
++
++  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.CALCEL" }));
++  expect(onCancel).toHaveBeenCalledTimes(1);
++  rerender(
++    <ImportSwaggerModal
++      visible={false}
++      currentProjectName="Inventory"
++      onOk={onOk}
++      onImported={onImported}
++      onCancel={onCancel}
++    />,
++  );
++  rerender(
++    <ImportSwaggerModal
++      visible
++      currentProjectName="Orders"
++      onOk={onOk}
++      onImported={onImported}
++      onCancel={onCancel}
++    />,
++  );
++  const confirm = screen.getByRole("button", { name: confirmKey });
++  expect(confirm.disabled).toBe(false);
++  fireEvent.change(screen.getByLabelText(urlKey), {
++    target: { value: "http://orders.example.test/v3/api-docs" },
++  });
++  fireEvent.click(confirm);
++  await waitFor(() => expect(importSwagger).toHaveBeenCalledTimes(2));
++
++  await act(async () => replyFirst({ code: 200 }));
++  expect(onOk).not.toHaveBeenCalled();
++  expect(onImported).toHaveBeenCalledTimes(1);
++  expect(confirm.disabled).toBe(true);
++
++  await act(async () => replySecond({ code: 200 }));
++  expect(onOk.mock.calls).toEqual([
++    [
++      {
++        projectName: "Orders",
++        swaggerUrl: "http://orders.example.test/v3/api-docs",
++      },
++    ],
++  ]);
++  expect(onImported).toHaveBeenCalledTimes(2);
++});
+diff --git a/src/routes/Document/components/SearchApi.js b/src/routes/Document/components/SearchApi.js
+index 4a5f842df0a5629c701c73df1857546b3de5894b..d142269a37e1ed6cc6b8b7e5ebc78457ab9603ba 100644
+--- a/src/routes/Document/components/SearchApi.js
++++ b/src/routes/Document/components/SearchApi.js
+@@ -42,6 +42,7 @@ const SearchApi = React.forwardRef((props, ref) => {
+   const [loading, setLoading] = useState(false);
+   const [treeData, setTreeData] = useState([]);
+   const treeDataRef = useRef(treeData);
++  const rootTagRequest = useRef(null);
+   useEffect(() => {
+     treeDataRef.current = treeData;
+   }, [treeData]);
+@@ -53,34 +54,57 @@ const SearchApi = React.forwardRef((props, ref) => {
+   const [swaggerModalVisible, setSwaggerModalVisible] = useState(false);
+   const [currentProjectName, setCurrentProjectName] = useState("");
+ 
+-  const queryRootTag = async () => {
+-    setExpandedKeys([]);
+-    setLoading(true);
+-    let code;
+-    let data = [];
+-    let msg;
+-    try {
+-      ({ code, data = [], message: msg } = await getRootTag());
+-    } finally {
+-      setLoading(false);
+-    }
+-    if (code !== 200) {
+-      message.error(msg);
++  const queryRootTag = async (keepSelection = false) => {
++    const pending = rootTagRequest.current;
++    if (keepSelection && pending && !pending.keepSelection) {
++      // Let the foreground refresh select its first project before adding background results.
++      pending.refreshAfter = true;
+       return;
+     }
+-    const arr =
+-      data?.map((item, index) => ({
+-        ...item,
+-        title: item.name,
+-        key: index.toString(),
+-        isLeaf: false,
+-      })) || [];
+-    setTreeData(arr);
+-    if (data?.length) {
+-      // Select the first one by default
+-      selectNode(["0"], arr[0]);
+-    } else {
+-      setSelectedKeys([]);
++    const request = { keepSelection, refreshAfter: false };
++    rootTagRequest.current = request;
++    if (!keepSelection) {
++      setExpandedKeys([]);
++      setLoading(true);
++    }
++    try {
++      const { code, data = [], message: msg } = await getRootTag();
++      if (rootTagRequest.current !== request) return;
++      if (code !== 200) {
++        message.error(msg);
++        return;
++      }
++      const roots =
++        data?.map((item, index) => ({
++          ...item,
++          title: item.name,
++          key: index.toString(),
++          isLeaf: false,
++        })) || [];
++      if (keepSelection) {
++        setTreeData((nodes) => {
++          const previousRoots = new Map(nodes.map((node) => [node.id, node]));
++          return roots.map((root) => {
++            const previous = previousRoots.get(root.id);
++            return previous
++              ? { ...root, key: previous.key, children: previous.children }
++              : { ...root, key: `root-${root.id}` };
++          });
++        });
++        return;
++      }
++      setTreeData(roots);
++      if (roots.length) {
++        selectNode([roots[0].key], roots[0]);
++      } else {
++        setSelectedKeys([]);
++      }
++    } finally {
++      if (rootTagRequest.current === request) {
++        rootTagRequest.current = null;
++        if (!keepSelection) setLoading(false);
++        if (request.refreshAfter) queryRootTag(true);
++      }
+     }
+   };
+ 
+@@ -289,18 +313,10 @@ const SearchApi = React.forwardRef((props, ref) => {
+     setSwaggerModalVisible(true);
+   };
+ 
+-  // Handle Import Swagger modal cancel
+-  const handleSwaggerCancel = () => {
++  const closeSwaggerModal = () => {
+     setSwaggerModalVisible(false);
+   };
+ 
+-  // Handle Import Swagger modal confirm
+-  const handleSwaggerOk = () => {
+-    setSwaggerModalVisible(false);
+-    // Refresh tree structure
+-    queryRootTag();
+-  };
+-
+   useImperativeHandle(ref, () => ({
+     addOrUpdateApi,
+     addOrUpdateTag,
+@@ -357,8 +373,9 @@ const SearchApi = React.forwardRef((props, ref) => {
+       />
+       <ImportSwaggerModal
+         visible={swaggerModalVisible}
+-        onOk={handleSwaggerOk}
+-        onCancel={handleSwaggerCancel}
++        onOk={closeSwaggerModal}
++        onImported={(isCurrentImport) => queryRootTag(!isCurrentImport)}
++        onCancel={closeSwaggerModal}
+         currentProjectName={currentProjectName}
+       />
+     </div>

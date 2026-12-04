@@ -1,0 +1,106 @@
+name: ShenYu Dashboard Swagger import regression checks
+on:
+  push:
+    branches: [ci/shenyu-swagger-regressions]
+permissions:
+  contents: read
+env:
+  DASHBOARD_SHA: ec6d9d644547c4453afc33a29f6f99d5d4fb88c7
+  HARNESS: .ci/shenyu-swagger-regressions
+jobs:
+  coverage:
+    name: Coverage and build / Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.x', '24.x']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu-dashboard
+          ref: ${{ env.DASHBOARD_SHA }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+      - name: Apply the independently prepared patches
+        run: python3 "control/$HARNESS/replay.py" combined source results
+      - name: Install locked dependencies
+        working-directory: source
+        run: npm ci
+      - name: Unit tests and coverage
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --version | tee ../results/node-version.txt
+          npm --version | tee ../results/npm-version.txt
+          npm run test:coverage 2>&1 | tee ../results/coverage.log
+          cp coverage/coverage-summary.json ../results/coverage-summary.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: swagger-coverage-node-${{ matrix.node }}
+          path: source/coverage/
+          retention-days: 7
+      - name: Lint
+        if: matrix.node == '22.x'
+        working-directory: source
+        run: npm run lint 2>&1 | tee ../results/lint.log
+        shell: bash
+      - name: Production build
+        working-directory: source
+        shell: bash
+        run: |
+          npm run build --if-present 2>&1 | tee ../results/build.log
+          test "$(git write-tree)" = "$(cat ../results/combined-tree.txt)"
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swagger-build-node-${{ matrix.node }}
+          path: results/
+          retention-days: 14
+  comparisons:
+    name: Swagger import regressions / Node 24
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu-dashboard
+          ref: ${{ env.DASHBOARD_SHA }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+      - name: Install locked dependencies
+        working-directory: source
+        run: npm ci
+      - name: Compare the Swagger patch and deliberate incorrect variants
+        run: |
+          mkdir -p results
+          node --version > results/node-version.txt
+          python3 "control/$HARNESS/replay.py" independent source results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swagger-regression-comparisons
+          path: results/
+          retention-days: 14
