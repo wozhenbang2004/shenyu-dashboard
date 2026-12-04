@@ -1,0 +1,342 @@
+diff --git a/src/models/manage.js b/src/models/manage.js
+index b83cfba7f81cb93a1959b0dd3e13b53c33dc1b5f..6da528f6e26e9bb46b05a3945af57adeffb1ca78 100644
+--- a/src/models/manage.js
++++ b/src/models/manage.js
+@@ -38,31 +38,40 @@ export default {
+   effects: {
+     *fetch(params, { call, put, select }) {
+       const query = { ...params.payload };
++      const { onPageCorrected } = params;
+       yield put({ type: "startQuery", payload: query });
+-      const json = yield call(getAllUsers, query);
+-      const latestQuery = yield select((state) => state.manage.latestQuery);
+-      if (latestQuery !== query) return;
+-      if (json.code === 200) {
+-        let { page, dataList } = json.data;
+-        dataList = dataList.map((item) => {
+-          item.key = item.id;
+-          return item;
+-        });
++      let pageQuery = query;
++      while (true) {
++        const json = yield call(getAllUsers, pageQuery);
++        const latestQuery = yield select((state) => state.manage.latestQuery);
++        if (latestQuery !== query) return;
++        if (json.code !== 200) {
++          if (pageQuery === query) {
++            yield put({
++              type: "saveUsers",
++              payload: { total: 0, dataList: [] },
++            });
++          }
++          return;
++        }
++        const { page, dataList } = json.data;
+         yield put({
+           type: "saveUsers",
+           payload: {
+             total: page.totalCount,
+-            dataList,
+-          },
+-        });
+-      } else {
+-        yield put({
+-          type: "saveUsers",
+-          payload: {
+-            total: 0,
+-            dataList: [],
++            dataList: dataList.map((item) => ({ ...item, key: item.id })),
+           },
+         });
++        const lastPage = Math.max(
++          1,
++          Math.ceil(page.totalCount / pageQuery.pageSize),
++        );
++        if (!onPageCorrected || pageQuery.currentPage <= lastPage) break;
++        pageQuery = { ...pageQuery, currentPage: lastPage };
++      }
++      if (pageQuery !== query) {
++        yield put({ type: "startQuery", payload: pageQuery });
++        onPageCorrected(pageQuery.currentPage);
+       }
+     },
+     *fetchItem(params, { call }) {
+@@ -84,8 +93,8 @@ export default {
+         message.warn(json.message);
+       }
+     },
+-    *delete(params, { call, put }) {
+-      const { payload, fetchValue, callback } = params;
++    *delete(params, { call, put, select }) {
++      const { payload, callback, onPageCorrected } = params;
+       const { list } = payload;
+       const json = yield call(deleteUser, { list });
+       if (json.code === 200) {
+@@ -93,7 +102,8 @@ export default {
+           getIntlContent("SHENYU.COMMON.RESPONSE.DELETE.SUCCESS"),
+         );
+         callback();
+-        yield put({ type: "reload", fetchValue });
++        const query = yield select((state) => state.manage.latestQuery);
++        yield put({ type: "fetch", payload: query, onPageCorrected });
+       } else {
+         message.warn(json.message);
+       }
+diff --git a/src/routes/System/User/Deletion.test.js b/src/routes/System/User/Deletion.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7b1480b866b1a8cc11e492d22eeddfe93688635
+--- /dev/null
++++ b/src/routes/System/User/Deletion.test.js
+@@ -0,0 +1,224 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import "regenerator-runtime/runtime";
++import React from "react";
++import {
++  act,
++  fireEvent,
++  render,
++  screen,
++  waitFor,
++  within,
++} from "@testing-library/react";
++import { Provider } from "react-redux";
++import { createMemoryHistory } from "history";
++import createApp from "../../../runtime/createApp";
++import createLoading from "../../../utils/loading";
++import manage from "../../../models/manage";
++import { deleteUser, getAllUsers } from "../../../services/api";
++import { message } from "../../../components/ui/feedback";
++import Manage from "./index";
++
++jest.mock("../../../services/api", () => ({
++  deleteUser: jest.fn(),
++  getAllUsers: jest.fn(),
++}));
++jest.mock(
++  "../../../utils/AuthButton",
++  () =>
++    ({ children }) =>
++      typeof children === "function" ? children({}) : children,
++);
++jest.mock("../../../utils/IntlUtils", () => ({ getIntlContent: (key) => key }));
++jest.mock("../../../components/ui/feedback", () => ({
++  message: { destroy: jest.fn(), success: jest.fn(), warn: jest.fn() },
++}));
++jest.mock("./DataPermModal", () => () => null);
++
++beforeEach(() => jest.resetAllMocks());
++
++async function openUsers(total, otherUsers = []) {
++  let users = [
++    ...otherUsers,
++    ...Array.from({ length: total }, (_, index) => {
++      const id = `member-${String(index + 1).padStart(2, "0")}`;
++      return { id, userName: id, enabled: true };
++    }),
++  ];
++  getAllUsers.mockImplementation(
++    async ({ currentPage, pageSize, userName }) => {
++      const matches = users.filter((user) => user.userName.includes(userName));
++      const offset = (currentPage - 1) * pageSize;
++      return {
++        code: 200,
++        data: {
++          page: {
++            currentPage,
++            pageSize,
++            totalCount: matches.length,
++            totalPage: Math.ceil(matches.length / pageSize),
++          },
++          dataList: matches.slice(offset, offset + pageSize),
++        },
++      };
++    },
++  );
++  deleteUser.mockImplementation(async ({ list }) => {
++    users = users.filter((user) => !list.includes(user.id));
++    return { code: 200, data: list.length };
++  });
++
++  const app = createApp({ history: createMemoryHistory() });
++  app.use(createLoading());
++  app.model(manage);
++  app.model({ namespace: "global", state: { language: "en-US" } });
++  app.model({ namespace: "role", state: { allRoles: [{ id: "reader" }] } });
++  app.start();
++  const store = app._store; // eslint-disable-line no-underscore-dangle
++  render(
++    <Provider store={store}>
++      <Manage />
++    </Provider>,
++  );
++  await screen.findByText("member-01");
++}
++
++async function openSecondMemberPage() {
++  fireEvent.change(screen.getByPlaceholderText("SHENYU.SYSTEM.USER.NAME"), {
++    target: { value: "member" },
++  });
++  fireEvent.click(screen.getByRole("button", { name: "SHENYU.SYSTEM.SEARCH" }));
++  fireEvent.click(screen.getByLabelText("Next"));
++  await screen.findByText("member-13");
++  getAllUsers.mockClear();
++}
++
++function selectUser(name) {
++  const row = screen.getByText(name).closest("tr");
++  fireEvent.click(within(row).getByRole("checkbox"));
++}
++
++function confirmDelete() {
++  fireEvent.click(
++    screen.getByRole("button", { name: "SHENYU.SYSTEM.DELETEDATA" }),
++  );
++  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++}
++
++function queries(pages) {
++  return pages.map((currentPage) => [
++    { userName: "member", currentPage, pageSize: 12 },
++  ]);
++}
++
++function activePage() {
++  return document.querySelector('[aria-current="page"]')?.textContent;
++}
++
++it.each([
++  [13, [2, 1], "member-01"],
++  [14, [2], "member-14"],
++])(
++  "reloads a populated page after deleting one of %i matching users",
++  async (total, pages, survivingUser) => {
++    await openUsers(total);
++    await openSecondMemberPage();
++    selectUser("member-13");
++    confirmDelete();
++
++    await screen.findByText(survivingUser);
++    await waitFor(() => expect(screen.queryByText("member-13")).toBeNull());
++    expect(activePage()).toBe(String(pages.at(-1)));
++    expect(deleteUser.mock.calls).toEqual([[{ list: ["member-13"] }]]);
++    expect(getAllUsers.mock.calls).toEqual(queries(pages));
++  },
++);
++
++it("keeps a valid filtered page when deleting a selection from an earlier search", async () => {
++  await openUsers(13, [{ id: "outside", userName: "outside", enabled: true }]);
++  selectUser("outside");
++  await openSecondMemberPage();
++  confirmDelete();
++
++  await waitFor(() => expect(getAllUsers).toHaveBeenCalled());
++  expect(deleteUser.mock.calls).toEqual([[{ list: ["outside"] }]]);
++  expect(getAllUsers.mock.calls).toEqual(queries([2]));
++  expect(activePage()).toBe("2");
++  expect(screen.getByText("member-13")).toBeTruthy();
++  expect(screen.queryByText("member-01")).toBeNull();
++});
++
++it("keeps the page and its selection after a failed deletion", async () => {
++  await openUsers(13);
++  await openSecondMemberPage();
++  deleteUser.mockResolvedValueOnce({ code: 500, message: "Deletion failed" });
++  selectUser("member-13");
++  confirmDelete();
++
++  await waitFor(() =>
++    expect(message.warn).toHaveBeenCalledWith("Deletion failed"),
++  );
++  expect(deleteUser.mock.calls).toEqual([[{ list: ["member-13"] }]]);
++  expect(getAllUsers).not.toHaveBeenCalled();
++  expect(
++    within(screen.getByText("member-13").closest("tr")).getByRole("checkbox")
++      .checked,
++  ).toBe(true);
++});
++
++it("drops the deleted rows without moving the pager before the replacement page loads", async () => {
++  const report = jest.spyOn(console, "error").mockImplementation(() => {});
++  await openUsers(13);
++  await openSecondMemberPage();
++  const loadPage = getAllUsers.getMockImplementation();
++  let failReplacement;
++  getAllUsers.mockImplementation((query) =>
++    query.currentPage === 1
++      ? new Promise((resolve, reject) => {
++          failReplacement = reject;
++        })
++      : loadPage(query),
++  );
++  selectUser("member-13");
++  confirmDelete();
++
++  await waitFor(() => expect(getAllUsers.mock.calls).toEqual(queries([2, 1])));
++  expect(screen.queryByText("member-13")).toBeNull();
++  expect(screen.queryByText("member-01")).toBeNull();
++  expect(activePage()).not.toBe("1");
++
++  await act(async () => failReplacement(new Error("Replacement failed")));
++  expect(report).toHaveBeenCalledWith(
++    "Dashboard effect failed",
++    "manage/fetch",
++  );
++  expect(screen.queryByText("member-13")).toBeNull();
++  expect(activePage()).not.toBe("1");
++});
++
++it("keeps an empty result on the first page after deleting its only user", async () => {
++  await openUsers(1);
++  getAllUsers.mockClear();
++  selectUser("member-01");
++  confirmDelete();
++
++  await waitFor(() => expect(screen.queryByText("member-01")).toBeNull());
++  expect(getAllUsers.mock.calls).toEqual([
++    [{ userName: "", currentPage: 1, pageSize: 12 }],
++  ]);
++});
+diff --git a/src/routes/System/User/index.js b/src/routes/System/User/index.js
+index ffcf8498308a5edce497874579c4cc5a9fe29fbb..cf02c4fad65e832575a57b4e09f1f6d3e3a2cd5e 100644
+--- a/src/routes/System/User/index.js
++++ b/src/routes/System/User/index.js
+@@ -166,21 +166,17 @@ export default class Manage extends Component {
+ 
+   deleteClick = () => {
+     const { dispatch } = this.props;
+-    const { userName, currentPage, pageSize, selectedRowKeys } = this.state;
++    const { selectedRowKeys } = this.state;
+     if (selectedRowKeys && selectedRowKeys.length > 0) {
+       dispatch({
+         type: "manage/delete",
+         payload: {
+           list: selectedRowKeys,
+         },
+-        fetchValue: {
+-          userName,
+-          currentPage,
+-          pageSize,
+-        },
+         callback: () => {
+           this.setState({ selectedRowKeys: [] });
+         },
++        onPageCorrected: (currentPage) => this.setState({ currentPage }),
+       });
+     } else {
+       message.destroy();

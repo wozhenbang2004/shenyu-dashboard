@@ -1,0 +1,363 @@
+diff --git a/src/routes/Document/ApiDoc.js b/src/routes/Document/ApiDoc.js
+index 049be7d69c21c3509f10b92825153d88448afa70..bf73e318de769ce71827e7530dd7099cb0a734fb 100644
+--- a/src/routes/Document/ApiDoc.js
++++ b/src/routes/Document/ApiDoc.js
+@@ -75,9 +75,10 @@ function ApiDoc({ dispatch }) {
+     selectionRef.current += 1;
+     const selection = selectionRef.current;
+     const isStale = () => selection !== selectionRef.current;
++    setTagDetail({});
++    setApiDetail({});
++    setApiMock({});
+     if (isLeaf) {
+-      // drop the previous API's mock first so stale values do not linger
+-      setApiMock({});
+       const { code, message: msg, data } = await getApiDetail(id);
+       if (isStale()) {
+         return;
+@@ -87,7 +88,6 @@ function ApiDoc({ dispatch }) {
+         return;
+       }
+       setApiDetail(data);
+-      setTagDetail({});
+ 
+       const {
+         code: mockCode,
+@@ -126,7 +126,6 @@ function ApiDoc({ dispatch }) {
+       const { dataList: apiDataList } = apiDataRecords;
+       data.apiDataList = apiDataList;
+       setTagDetail(data);
+-      setApiDetail({});
+     }
+   };
+ 
+diff --git a/src/routes/Document/ApiDoc.selection.test.js b/src/routes/Document/ApiDoc.selection.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..e37e492aac074cb45885506454570c9a7a8bc8d3
+--- /dev/null
++++ b/src/routes/Document/ApiDoc.selection.test.js
+@@ -0,0 +1,324 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import React from "react";
++import {
++  act,
++  fireEvent,
++  render,
++  screen,
++  waitFor,
++  within,
++} from "@testing-library/react";
++import {
++  deleteApi,
++  deleteTag,
++  getRootTag,
++  getTagDetail,
++  getApi,
++  getApiDetail,
++  getApiMockRequest,
++  updateApi,
++  updateTag,
++} from "../../services/api";
++import { message } from "../../components/ui/feedback";
++import ConnectedApiDoc from "./ApiDoc";
++
++jest.mock("../../utils/IntlUtils", () => ({ getIntlContent: (key) => key }));
++jest.mock("./components/ApiDebug", () => () => null);
++jest.mock("../../components/ui/feedback", () => ({
++  message: { error: jest.fn(), success: jest.fn() },
++}));
++jest.mock("../../services/api", () => ({
++  getRootTag: jest.fn(),
++  getTagDetail: jest.fn(),
++  getApi: jest.fn(),
++  getApiDetail: jest.fn(),
++  getApiMockRequest: jest.fn(),
++  deleteApi: jest.fn(),
++  deleteTag: jest.fn(),
++  updateApi: jest.fn(),
++  updateTag: jest.fn(),
++}));
++
++const ApiDoc = ConnectedApiDoc.WrappedComponent;
++beforeEach(() => jest.resetAllMocks());
++
++it("removes previous project actions while the selected project is loading", async () => {
++  getRootTag.mockResolvedValue({
++    code: 200,
++    data: [
++      { id: "inventory", name: "Inventory" },
++      { id: "orders", name: "Orders" },
++    ],
++  });
++  getApi.mockResolvedValue({ code: 200, data: { dataList: [] } });
++  let finishLoading;
++  getTagDetail.mockImplementation((id) =>
++    id === "orders"
++      ? new Promise((resolve) => {
++          finishLoading = resolve;
++        })
++      : Promise.resolve({ code: 200, data: { id, name: "Inventory" } }),
++  );
++  render(<ApiDoc dispatch={jest.fn()} />);
++  await screen.findByRole("heading", { name: "Inventory" });
++  expect(
++    screen.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  ).toBeTruthy();
++
++  fireEvent.click(screen.getByText("Orders"));
++  expect(getTagDetail).toHaveBeenLastCalledWith("orders");
++  expect(screen.queryByRole("heading", { name: "Inventory" })).toBeNull();
++  expect(
++    screen.queryByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  ).toBeNull();
++
++  await act(async () => {
++    finishLoading({ code: 200, data: { id: "orders", name: "Orders" } });
++  });
++  expect(screen.getByRole("heading", { name: "Orders" })).toBeTruthy();
++  expect(
++    screen.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  ).toBeTruthy();
++});
++
++function apiData(id) {
++  return {
++    id,
++    apiPath: `/${id}`,
++    contextPath: "/inventory",
++    httpMethod: 0,
++    apiDesc: `Description for ${id}`,
++    consume: "application/json",
++    produce: "application/json",
++    version: "1",
++    rpcType: "http",
++    state: 1,
++    apiOwner: "Inventory team",
++    apiSource: 2,
++    tags: [{ name: "Inventory" }],
++  };
++}
++
++async function openApiTree() {
++  const replies = new Map();
++  getRootTag.mockResolvedValue({
++    code: 200,
++    data: [{ id: "inventory", name: "Inventory" }],
++  });
++  getTagDetail.mockResolvedValue({
++    code: 200,
++    data: { id: "inventory", name: "Inventory", tagDesc: "Inventory APIs" },
++  });
++  getApi.mockResolvedValue({
++    code: 200,
++    data: { dataList: ["api-a", "api-b", "api-c"].map(apiData) },
++  });
++  getApiDetail.mockImplementation(
++    (id) =>
++      new Promise((resolve) => {
++        replies.set(id, resolve);
++      }),
++  );
++  getApiMockRequest.mockResolvedValue({ code: 200, data: {} });
++  deleteApi.mockResolvedValue({ code: 200 });
++  deleteTag.mockResolvedValue({ code: 200 });
++  render(<ApiDoc dispatch={jest.fn()} />);
++  const tree = await screen.findByRole("tree");
++  const project = within(tree)
++    .getByText("Inventory")
++    .closest('[role="treeitem"]');
++  fireEvent.click(within(project).getByRole("button"));
++  await within(tree).findByText("/api-a");
++
++  return {
++    select: (id) => fireEvent.click(within(tree).getByText(`/${id}`)),
++    selectProject: () =>
++      fireEvent.click(within(project).getByText("Inventory")),
++    reply: (id, response = { code: 200, data: apiData(id) }) =>
++      act(async () => replies.get(id)(response)),
++  };
++}
++
++async function confirmDeletion(pane = screen) {
++  fireEvent.click(
++    pane.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  );
++  const confirmation = (
++    await screen.findByText("SHENYU.COMMON.DELETE")
++  ).closest(".semi-popconfirm");
++  fireEvent.click(
++    within(confirmation).getByRole("button", { name: "SHENYU.COMMON.SURE" }),
++  );
++}
++
++function expectNoApiActions() {
++  expect(
++    screen.queryByRole("button", { name: "SHENYU.BUTTON.SYSTEM.EDIT" }),
++  ).toBeNull();
++  expect(
++    screen.queryByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  ).toBeNull();
++}
++
++it("clears the previous API and its actions while loading another API that fails", async () => {
++  const { select, reply } = await openApiTree();
++  select("api-a");
++  await reply("api-a");
++  expect(screen.getByText("Description for api-a")).toBeTruthy();
++  expect(
++    screen.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  ).toBeTruthy();
++
++  select("api-b");
++  expect(getApiDetail).toHaveBeenLastCalledWith("api-b");
++  expect(screen.queryByText("Description for api-a")).toBeNull();
++  expectNoApiActions();
++
++  await reply("api-b", { code: 500, message: "Could not load api-b" });
++  expect(message.error).toHaveBeenCalledWith("Could not load api-b");
++  expectNoApiActions();
++  expect(deleteApi).not.toHaveBeenCalled();
++});
++
++it("keeps the selected API's delete action when an older API response arrives later", async () => {
++  const { select, reply } = await openApiTree();
++  select("api-a");
++  await reply("api-a");
++  select("api-b");
++  select("api-c");
++  await reply("api-c");
++  await reply("api-b");
++
++  expect(screen.getByText("Description for api-c")).toBeTruthy();
++  expect(screen.queryByText("Description for api-b")).toBeNull();
++  expect(getApiMockRequest.mock.calls).toEqual([["api-a"], ["api-c"]]);
++  await confirmDeletion();
++  await waitFor(() => expect(deleteApi.mock.calls).toEqual([[["api-c"]]]));
++});
++
++async function startTagSave() {
++  let finish;
++  updateTag.mockImplementationOnce(
++    () =>
++      new Promise((resolve) => {
++        finish = resolve;
++      }),
++  );
++  await screen.findByRole("heading", { name: "Inventory" });
++  fireEvent.click(
++    screen.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.EDIT" }),
++  );
++  const dialog = within(
++    (await screen.findByText("SHENYU.DOCUMENT.TAG", { exact: true })).closest(
++      '[role="dialog"]',
++    ),
++  );
++  fireEvent.change(dialog.getByLabelText("SHENYU.DOCUMENT.TAG.NAME"), {
++    target: { value: "Renamed Inventory" },
++  });
++  fireEvent.click(dialog.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++  await waitFor(() =>
++    expect(updateTag).toHaveBeenCalledWith(
++      expect.objectContaining({ id: "inventory", name: "Renamed Inventory" }),
++    ),
++  );
++  return { dialog, finish: () => act(async () => finish({ code: 200 })) };
++}
++
++it("applies the edit if the saved project is still selected", async () => {
++  await openApiTree();
++  const { finish } = await startTagSave();
++  await finish();
++  expect(
++    screen.getByRole("heading", { name: "Renamed Inventory" }),
++  ).toBeTruthy();
++});
++
++it("does not restore the old project or delete it when its save finishes on a new API", async () => {
++  const { select, reply } = await openApiTree();
++  const { dialog, finish } = await startTagSave();
++  fireEvent.click(dialog.getByRole("button", { name: "SHENYU.COMMON.CALCEL" }));
++  select("api-b");
++  await finish();
++  const priorProjectWhileLoading = screen.queryByRole("heading", {
++    name: "Renamed Inventory",
++  });
++
++  await reply("api-b");
++  const apiPane = within(
++    screen.getByText("Description for api-b").closest('[role="tabpanel"]'),
++  );
++  await confirmDeletion(apiPane);
++  expect({ api: deleteApi.mock.calls, tag: deleteTag.mock.calls }).toEqual({
++    api: [[["api-b"]]],
++    tag: [],
++  });
++  expect(priorProjectWhileLoading).toBeNull();
++});
++
++it.each([
++  ["reloads a saved API that is still selected", true],
++  ["does not reload a saved API after switching back to its project", false],
++])("%s", async (_name, stay) => {
++  const { select, reply, selectProject } = await openApiTree();
++  select("api-a");
++  await reply("api-a");
++  let finish;
++  updateApi.mockImplementationOnce(
++    () =>
++      new Promise((resolve) => {
++        finish = resolve;
++      }),
++  );
++  fireEvent.click(
++    screen.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.EDIT" }),
++  );
++  const dialog = within(
++    (
++      await screen.findByText("SHENYU.DOCUMENT.APIDOC.TITLE", { exact: true })
++    ).closest('[role="dialog"]'),
++  );
++  fireEvent.change(dialog.getByLabelText("SHENYU.DOCUMENT.APIDOC.APIDESC"), {
++    target: { value: "Updated description" },
++  });
++  fireEvent.click(dialog.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++  await waitFor(() =>
++    expect(updateApi).toHaveBeenCalledWith(
++      expect.objectContaining({ id: "api-a", apiDesc: "Updated description" }),
++    ),
++  );
++  if (!stay) {
++    fireEvent.click(
++      dialog.getByRole("button", { name: "SHENYU.COMMON.CALCEL" }),
++    );
++    selectProject();
++    await screen.findByRole("heading", { name: "Inventory" });
++  }
++  await act(async () => finish({ code: 200 }));
++  if (stay) {
++    expect(getApiDetail.mock.calls).toEqual([["api-a"], ["api-a"]]);
++    await reply("api-a", {
++      code: 200,
++      data: { ...apiData("api-a"), apiDesc: "Updated description" },
++    });
++    expect(screen.getByText("Updated description")).toBeTruthy();
++  } else {
++    expect(getApiDetail.mock.calls).toEqual([["api-a"]]);
++  }
++});

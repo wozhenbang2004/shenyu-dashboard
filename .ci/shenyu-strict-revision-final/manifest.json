@@ -1,0 +1,207 @@
+{
+  "base": "ec6d9d644547c4453afc33a29f6f99d5d4fb88c7",
+  "cases": {
+    "03": {
+      "source": [
+        "src/utils/requestSample.js"
+      ],
+      "tests": [
+        "src/utils/requestSample.test.js",
+        "src/routes/Plugin/Common/ImportConditionsModal.test.js"
+      ],
+      "baseline_failures": [
+        "preserves shell quoting for a double-quoted header: literal backslashes",
+        "preserves shell quoting for a double-quoted header: line continuation",
+        "imports literal backslashes from a double-quoted curl header"
+      ],
+      "mutation": {
+        "target": "src/utils/requestSample.js",
+        "old": "[\"$\", \"`\", '\"', \"\\\\\"].includes(next)",
+        "new": "[\"$\", \"`\", \"\\\\\"].includes(next)",
+        "failures": [
+          "keeps quoted spaces and escaped quotes in header values",
+          "preserves shell quoting for a double-quoted header: escaped quotes and backslashes",
+          "imports literal backslashes from a double-quoted curl header"
+        ]
+      },
+      "baseline": {
+        "sha256": "880083f00717a775b4e8a49d61dbfb6ff1aadea8fb7600e4bddfe712917f68b8",
+        "tree": "f8453bc7e0596c9bcdc09666cd3c2b2b59ad8ece"
+      },
+      "candidate": {
+        "sha256": "d4bd644324a8410e6062ef59b2d4d4f14ac7e2de1408d41ed0fcd85ff458c704",
+        "tree": "a5cc197e63a18c58423d2116bfb3398761ec8a88"
+      }
+    },
+    "15": {
+      "source": [
+        "src/routes/System/Role/index.js"
+      ],
+      "tests": [
+        "src/routes/System/Role/EditSelection.test.js"
+      ],
+      "baseline_failures": [
+        "sends one update for the latest role when an older edit response arrives last",
+        "sends one create and no update when a pending edit finishes after opening the create form"
+      ],
+      "mutation": {
+        "target": "src/routes/System/Role/index.js",
+        "old": "    this.editRequest = null;\n",
+        "new": "",
+        "failures": [
+          "sends one create and no update when a pending edit finishes after opening the create form"
+        ]
+      },
+      "baseline": {
+        "sha256": "0c822747fe36bd11dbe67fc0a2e1744954887e8898fae371b1d14a4afa780ba4",
+        "tree": "463d25b8613e0fd5896ffbd25b043f21de04f13d"
+      },
+      "candidate": {
+        "sha256": "47f3ad4300f25dac27280b6c93e97519045bff258733c07ffc70c94b4c5c9f1b",
+        "tree": "08314d407f2372a9549ab5f9135c6cab18816233"
+      }
+    },
+    "16": {
+      "source": [
+        "src/routes/System/User/index.js",
+        "src/models/manage.js"
+      ],
+      "tests": [
+        "src/routes/System/User/Deletion.test.js"
+      ],
+      "baseline_failures": [
+        "reloads a populated page after deleting one of 13 matching users",
+        "drops the deleted rows without moving the pager before the replacement page loads"
+      ],
+      "previous_failures": [
+        "drops the deleted rows without moving the pager before the replacement page loads"
+      ],
+      "mutation": {
+        "target": "src/models/manage.js",
+        "old": "const lastPage = Math.max(\n          1,\n          Math.ceil(page.totalCount / pageQuery.pageSize),\n        );",
+        "new": "const lastPage = 1;",
+        "failures": [
+          "reloads a populated page after deleting one of 14 matching users",
+          "keeps a valid filtered page when deleting a selection from an earlier search"
+        ]
+      },
+      "baseline": {
+        "sha256": "16d9713a4a6de005dfcbf8aa439b33c178e47d022ed395bb3d9853c3342b14b6",
+        "tree": "03baa144b124891c0f026d081f0b3e80bd791c42"
+      },
+      "candidate": {
+        "sha256": "4583da7fbc65c0630245bd0c15d1aac69b72425d37a7ba300fca130c724bbd6f",
+        "tree": "021f1f9ca7c5a153ffeada3d4b279f9772de2c92"
+      },
+      "previous": {
+        "sha256": "beeba501935c1d275f6129c062ddd2548dc65b94308b155e1c210500a5d2ea2c",
+        "tree": "408b707b20766b316bfa8534fb5e254a28574123"
+      }
+    },
+    "17": {
+      "source": [
+        "src/routes/Document/components/ImportSwaggerModal.js",
+        "src/routes/Document/components/SearchApi.js"
+      ],
+      "tests": [
+        "src/routes/Document/components/ImportSwaggerModal.test.js"
+      ],
+      "baseline_failures": [
+        "sends one import while pending and allows a retry after failure",
+        "keeps a reopened dialog available and ignores the old import completion"
+      ],
+      "previous_failures": [
+        "keeps a reopened dialog available and ignores the old import completion"
+      ],
+      "mutation": {
+        "target": "src/routes/Document/components/ImportSwaggerModal.js",
+        "old": "if (this.importInFlight === request) onOk?.(values);",
+        "new": "onOk?.(values);",
+        "failures": [
+          "keeps a reopened dialog available and ignores the old import completion"
+        ]
+      },
+      "baseline": {
+        "sha256": "38a0b7b9923bbabe5c8678e8680061b82c66730bca42fd5e2b4be5f068368fcb",
+        "tree": "b5b04fd2663595a907847c0eb40191e967c995e5"
+      },
+      "candidate": {
+        "sha256": "ee39b20a5baf788eca0f2d8201e7f8f770f87fcf73860ff1d1829a0f3cd8e5a9",
+        "tree": "19c718a43c7a6ab2bcb4f7549b4b0754032a7182"
+      },
+      "previous": {
+        "sha256": "5b621e343b28ff77a857c8566237c6d7c5113346bf8e93df37c485235a2710d6",
+        "tree": "3080ccc9716ac5d7c76da5663947adca1160375a"
+      }
+    },
+    "18": {
+      "source": [
+        "src/routes/Document/ApiDoc.js"
+      ],
+      "tests": [
+        "src/routes/Document/ApiDoc.selection.test.js"
+      ],
+      "baseline_failures": [
+        "removes previous project actions while the selected project is loading",
+        "clears the previous API and its actions while loading another API that fails",
+        "does not restore the old project or delete it when its save finishes on a new API",
+        "does not reload a saved API after switching back to its project"
+      ],
+      "previous_failures": [
+        "does not restore the old project or delete it when its save finishes on a new API",
+        "does not reload a saved API after switching back to its project"
+      ],
+      "mutation": {
+        "target": "src/routes/Document/ApiDoc.js",
+        "old": "    setApiDetail({});\n",
+        "new": "",
+        "failures": [
+          "clears the previous API and its actions while loading another API that fails"
+        ]
+      },
+      "baseline": {
+        "sha256": "f2776f00736df062f558f384d54d60c076f5999ec72c64c9e196cb33f9692fe7",
+        "tree": "8f9ef03c1445e719d02d98042afeb4b5b697ba06"
+      },
+      "candidate": {
+        "sha256": "b4454fa9c43643933f2f952a419f7be592a655b6c22973f2a76acfc093977459",
+        "tree": "b842c6e5b69d142b794ddb26a28d68a77baf4f73"
+      },
+      "previous": {
+        "sha256": "7262550af9530b0f269079b86f3bf5c9d7d3027aae8175410a7bc1b125c1d72b",
+        "tree": "7b970bdf64ceb38d7521e523ae3bd3d2866b2b26"
+      }
+    },
+    "19": {
+      "source": [
+        "src/routes/System/Scale/PolicyModal.js",
+        "src/locales/en-US.json",
+        "src/locales/zh-CN.json"
+      ],
+      "tests": [
+        "src/components/ui/ScalePolicyForm.test.js"
+      ],
+      "baseline_failures": [
+        "blocks a time window ending at 2026-07-01 10:20:30 and saves it after correction",
+        "blocks a time window ending at 2026-07-01 09:20:30 and saves it after correction",
+        "rejects a changed start after the unchanged end and saves after correction"
+      ],
+      "mutation": {
+        "target": "src/routes/System/Scale/PolicyModal.js",
+        "old": "const start = form.getFieldValue(\"beginTime\");",
+        "new": "const start = parsePolicyTime(beginTime);",
+        "failures": [
+          "rejects a changed start after the unchanged end and saves after correction"
+        ]
+      },
+      "baseline": {
+        "sha256": "b51a09bb5beedc7d076a11da9da716ddaf8c8fd1856cd88a7ad9404fb3dff006",
+        "tree": "d95eebee8166572c185d73d4fb15fae258d825ec"
+      },
+      "candidate": {
+        "sha256": "862ce51f3b5f47e338dfcd23f3afffde0563d711f5bb9c5a2ada9d2637289416",
+        "tree": "fca935f24e8a8f53fab65fbfaf6fee9d2d4cc6f1"
+      }
+    }
+  }
+}

@@ -1,0 +1,119 @@
+diff --git a/src/components/ui/ScalePolicyForm.test.js b/src/components/ui/ScalePolicyForm.test.js
+index afc28da7a46430380613b963ed838e92aef2fda4..909f9420ffb4d4684fb2d63bbcdffdc87efd63ae 100644
+--- a/src/components/ui/ScalePolicyForm.test.js
++++ b/src/components/ui/ScalePolicyForm.test.js
+@@ -16,7 +16,13 @@
+  */
+ 
+ import React from "react";
+-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
++import {
++  act,
++  fireEvent,
++  render,
++  screen,
++  waitFor,
++} from "@testing-library/react";
+ import Policy from "../../routes/System/Scale/PolicyModal";
+ 
+ jest.mock("react-redux", () => ({ connect: () => (Component) => Component }));
+@@ -73,6 +79,90 @@ it("keeps local wall-clock fields and the existing literal Z wire format", async
+   );
+ });
+ 
++it.each([begin, "2026-07-01 09:20:30"])(
++  "blocks a time window ending at %s and saves it after correction",
++  async (invalidEnd) => {
++    const handleOk = jest.fn();
++    render(
++      <Policy
++        id="2"
++        num={2}
++        sort={0}
++        beginTime={begin}
++        endTime={end}
++        handleOk={handleOk}
++      />,
++    );
++    const endTime = screen.getByPlaceholderText(
++      "SHENYU.SYSTEM.SCALE.END_TIME.INPUT",
++    );
++    const confirm = screen.getByRole("button", { name: "SHENYU.COMMON.SURE" });
++
++    fireEvent.change(endTime, { target: { value: invalidEnd } });
++    fireEvent.blur(endTime);
++    await act(async () => fireEvent.click(confirm));
++    expect(handleOk).not.toHaveBeenCalled();
++    await screen.findByText("SHENYU.SYSTEM.SCALE.END_TIME.AFTER_BEGIN");
++
++    fireEvent.change(endTime, { target: { value: end } });
++    fireEvent.blur(endTime);
++    fireEvent.click(confirm);
++    await waitFor(() => expect(handleOk).toHaveBeenCalledTimes(1));
++    expect(handleOk).toHaveBeenCalledWith(
++      expect.objectContaining({
++        beginTime: "2026-07-01T10:20:30Z",
++        endTime: "2026-07-01T12:30:40Z",
++      }),
++    );
++  },
++);
++
++it("rejects a changed start after the unchanged end and saves after correction", async () => {
++  const handleOk = jest.fn();
++  render(
++    <Policy
++      id="2"
++      num={2}
++      sort={0}
++      beginTime={begin}
++      endTime={end}
++      handleOk={handleOk}
++    />,
++  );
++  const beginTime = screen.getByPlaceholderText(
++    "SHENYU.SYSTEM.SCALE.BEGIN_TIME.INPUT",
++  );
++  const endTime = screen.getByPlaceholderText(
++    "SHENYU.SYSTEM.SCALE.END_TIME.INPUT",
++  );
++  const confirm = screen.getByRole("button", { name: "SHENYU.COMMON.SURE" });
++  fireEvent.change(beginTime, { target: { value: "2026-07-01 13:00:00" } });
++  fireEvent.blur(beginTime);
++  await act(async () => fireEvent.click(confirm));
++
++  expect(endTime.value).toBe(end);
++  expect(handleOk).not.toHaveBeenCalled();
++  await screen.findByText("SHENYU.SYSTEM.SCALE.END_TIME.AFTER_BEGIN");
++
++  fireEvent.change(beginTime, { target: { value: "2026-07-01 11:00:00" } });
++  fireEvent.blur(beginTime);
++  fireEvent.click(confirm);
++  await waitFor(() =>
++    expect(handleOk.mock.calls).toEqual([
++      [
++        {
++          id: "2",
++          num: 2,
++          sort: 0,
++          status: 0,
++          beginTime: "2026-07-01T11:00:00Z",
++          endTime: "2026-07-01T12:30:40Z",
++        },
++      ],
++    ]),
++  );
++});
++
+ it("validates required scaling values and cancels without saving", async () => {
+   const handleOk = jest.fn();
+   const handleCancel = jest.fn();
+@@ -101,7 +191,7 @@ it("submits a changed calendar day without changing the clock time", async () =>
+       sort={0}
+       status={0}
+       beginTime={begin}
+-      endTime={end}
++      endTime="2026-07-03 12:30:40"
+       handleOk={handleOk}
+     />,
+   );

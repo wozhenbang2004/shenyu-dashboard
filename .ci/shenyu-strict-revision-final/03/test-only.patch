@@ -1,0 +1,69 @@
+diff --git a/src/routes/Plugin/Common/ImportConditionsModal.test.js b/src/routes/Plugin/Common/ImportConditionsModal.test.js
+index 5b7650bd4065cb65428f25ec846fc1c404f59e50..2e5b4dd2601acb933e01a1269ae02e953630ba69 100644
+--- a/src/routes/Plugin/Common/ImportConditionsModal.test.js
++++ b/src/routes/Plugin/Common/ImportConditionsModal.test.js
+@@ -168,3 +168,28 @@ it("requires reparsing after the request sample changes", () => {
+     expect.objectContaining({ paramType: "req_method", paramValue: "POST" }),
+   ]);
+ });
++
++it("imports literal backslashes from a double-quoted curl header", () => {
++  const onApply = jest.fn();
++  render(
++    <ImportConditionsModal visible onApply={onApply} onCancel={jest.fn()} />,
++  );
++  fireEvent.change(screen.getByLabelText("Request sample"), {
++    target: {
++      value: String.raw`curl https://api.example.com/orders -H "X-Path: \"C:\temp\orders\""`,
++    },
++  });
++  fireEvent.click(screen.getByRole("button", { name: "Parse" }));
++  fireEvent.click(screen.getByText("Header X-Path"));
++  fireEvent.click(screen.getByRole("button", { name: "Apply selected" }));
++
++  expect(onApply).toHaveBeenCalledWith([
++    expect.objectContaining({ paramType: "uri", paramValue: "/orders" }),
++    expect.objectContaining({ paramType: "req_method", paramValue: "GET" }),
++    expect.objectContaining({
++      paramType: "header",
++      paramName: "X-Path",
++      paramValue: String.raw`"C:\temp\orders"`,
++    }),
++  ]);
++});
+diff --git a/src/utils/requestSample.test.js b/src/utils/requestSample.test.js
+index f5af73f2d25294dda7b96b97c0b090256e6ee84d..9919da896664be778125bd09c712a54df8d24abf 100644
+--- a/src/utils/requestSample.test.js
++++ b/src/utils/requestSample.test.js
+@@ -46,6 +46,31 @@ it("keeps quoted spaces and escaped quotes in header values", () => {
+   ]);
+ });
+ 
++it.each([
++  [
++    "literal backslashes",
++    String.raw`C:\temp\orders`,
++    String.raw`C:\temp\orders`,
++  ],
++  [
++    "escaped quotes and backslashes",
++    'quoted \\"value\\" \\\\ tail',
++    'quoted "value" \\ tail',
++  ],
++  ["escaped shell punctuation", "\\$literal \\`name\\`", "$literal `name`"],
++  ["line continuation", "first\\\nsecond", "firstsecond"],
++])(
++  "preserves shell quoting for a double-quoted header: %s",
++  (_case, input, value) => {
++    const model = parseCurl(
++      `curl https://api.example.com/a -H "X-Path: ${input}"`,
++    );
++
++    expect(model.ok).toBe(true);
++    expect(model.headers).toEqual([{ name: "X-Path", value }]);
++  },
++);
++
+ it("treats a single-quoted dollar sign as literal", () => {
+   const model = parseCurl("curl 'https://api.example.com/a' -H 'X-Key: a$b'");
+   expect(model.ok).toBe(true);

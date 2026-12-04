@@ -1,0 +1,157 @@
+diff --git a/src/routes/Document/components/ImportSwaggerModal.test.js b/src/routes/Document/components/ImportSwaggerModal.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..e73954ecc73f29a4f5e4747b7042c7e1d9494eb2
+--- /dev/null
++++ b/src/routes/Document/components/ImportSwaggerModal.test.js
+@@ -0,0 +1,151 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements. See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License. You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import React from "react";
++import {
++  act,
++  fireEvent,
++  render,
++  screen,
++  waitFor,
++} from "@testing-library/react";
++import { importSwagger } from "../../../services/api";
++import ImportSwaggerModal from "./ImportSwaggerModal";
++
++jest.mock("../../../services/api", () => ({ importSwagger: jest.fn() }));
++jest.mock("../../../utils/IntlUtils", () => ({ getIntlContent: (key) => key }));
++jest.mock("../../../components/ui/feedback", () => ({
++  message: { error: jest.fn(), success: jest.fn() },
++}));
++
++it("sends one import while pending and allows a retry after failure", async () => {
++  let finishImport;
++  importSwagger
++    .mockImplementationOnce(
++      () =>
++        new Promise((resolve) => {
++          finishImport = resolve;
++        }),
++    )
++    .mockResolvedValue({ code: 200 });
++  const onOk = jest.fn();
++  render(
++    <ImportSwaggerModal visible currentProjectName="Inventory" onOk={onOk} />,
++  );
++  fireEvent.change(
++    screen.getByLabelText("SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.URL"),
++    { target: { value: "http://inventory.example.test/v3/api-docs" } },
++  );
++  const confirm = screen.getByRole("button", { name: "SHENYU.COMMON.SURE" });
++  fireEvent.click(confirm);
++  await waitFor(() => expect(importSwagger).toHaveBeenCalledTimes(1));
++
++  await act(async () => fireEvent.click(confirm));
++  expect(importSwagger).toHaveBeenCalledTimes(1);
++
++  await act(async () => finishImport({ code: 500, message: "Import failed" }));
++  expect(onOk).not.toHaveBeenCalled();
++  fireEvent.click(confirm);
++  await waitFor(() => expect(onOk).toHaveBeenCalledTimes(1));
++  expect(importSwagger).toHaveBeenCalledTimes(2);
++  expect(importSwagger).toHaveBeenLastCalledWith({
++    projectName: "Inventory",
++    swaggerUrl: "http://inventory.example.test/v3/api-docs",
++  });
++});
++
++it("keeps a reopened dialog available and ignores the old import completion", async () => {
++  importSwagger.mockReset();
++  let replyFirst;
++  let replySecond;
++  importSwagger
++    .mockImplementationOnce(
++      () =>
++        new Promise((resolve) => {
++          replyFirst = resolve;
++        }),
++    )
++    .mockImplementationOnce(
++      () =>
++        new Promise((resolve) => {
++          replySecond = resolve;
++        }),
++    );
++  const onOk = jest.fn();
++  const onImported = jest.fn();
++  const onCancel = jest.fn();
++  const { rerender } = render(
++    <ImportSwaggerModal
++      visible
++      currentProjectName="Inventory"
++      onOk={onOk}
++      onImported={onImported}
++      onCancel={onCancel}
++    />,
++  );
++  const urlKey = "SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.URL";
++  const confirmKey = "SHENYU.COMMON.SURE";
++  fireEvent.change(screen.getByLabelText(urlKey), {
++    target: { value: "http://inventory.example.test/v3/api-docs" },
++  });
++  fireEvent.click(screen.getByRole("button", { name: confirmKey }));
++  await waitFor(() => expect(importSwagger).toHaveBeenCalledTimes(1));
++
++  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.CALCEL" }));
++  expect(onCancel).toHaveBeenCalledTimes(1);
++  rerender(
++    <ImportSwaggerModal
++      visible={false}
++      currentProjectName="Inventory"
++      onOk={onOk}
++      onImported={onImported}
++      onCancel={onCancel}
++    />,
++  );
++  rerender(
++    <ImportSwaggerModal
++      visible
++      currentProjectName="Orders"
++      onOk={onOk}
++      onImported={onImported}
++      onCancel={onCancel}
++    />,
++  );
++  const confirm = screen.getByRole("button", { name: confirmKey });
++  expect(confirm.disabled).toBe(false);
++  fireEvent.change(screen.getByLabelText(urlKey), {
++    target: { value: "http://orders.example.test/v3/api-docs" },
++  });
++  fireEvent.click(confirm);
++  await waitFor(() => expect(importSwagger).toHaveBeenCalledTimes(2));
++
++  await act(async () => replyFirst({ code: 200 }));
++  expect(onOk).not.toHaveBeenCalled();
++  expect(onImported).toHaveBeenCalledTimes(1);
++  expect(confirm.disabled).toBe(true);
++
++  await act(async () => replySecond({ code: 200 }));
++  expect(onOk.mock.calls).toEqual([
++    [
++      {
++        projectName: "Orders",
++        swaggerUrl: "http://orders.example.test/v3/api-docs",
++      },
++    ],
++  ]);
++  expect(onImported).toHaveBeenCalledTimes(2);
++});
