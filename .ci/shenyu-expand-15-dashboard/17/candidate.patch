@@ -1,0 +1,129 @@
+diff --git a/src/routes/Document/components/ImportSwaggerModal.js b/src/routes/Document/components/ImportSwaggerModal.js
+index 783de45e00ac41ac36181424fef7b76671148fe7..bcf94244a05fb1601fb56682cb42635ede801293 100644
+--- a/src/routes/Document/components/ImportSwaggerModal.js
++++ b/src/routes/Document/components/ImportSwaggerModal.js
+@@ -43,6 +43,11 @@ class ImportSwaggerModal extends Component {
+     onCancel: null,
+   };
+ 
++  constructor(props) {
++    super(props);
++    this.state = { importing: false };
++  }
++
+   componentDidUpdate(prevProps) {
+     // initialValue only applies on first field registration, so sync on open
+     if (this.props.visible && !prevProps.visible) {
+@@ -57,7 +62,9 @@ class ImportSwaggerModal extends Component {
+       form: { validateFieldsAndScroll },
+     } = this.props;
+     validateFieldsAndScroll(async (err, values) => {
+-      if (!err) {
++      if (!err && !this.importInFlight) {
++        this.importInFlight = true;
++        this.setState({ importing: true });
+         try {
+           const res = await importSwagger(values);
+           if (res.code !== 200) {
+@@ -78,6 +85,9 @@ class ImportSwaggerModal extends Component {
+               "SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.NETWORK.ERROR",
+             ),
+           );
++        } finally {
++          this.importInFlight = false;
++          this.setState({ importing: false });
+         }
+       }
+     });
+@@ -85,6 +95,7 @@ class ImportSwaggerModal extends Component {
+ 
+   render() {
+     const { onCancel, form, visible, currentProjectName } = this.props;
++    const { importing } = this.state;
+     const { getFieldDecorator } = form;
+     const formItemLayout = {
+       labelCol: {
+@@ -102,6 +113,8 @@ class ImportSwaggerModal extends Component {
+         cancelText={getIntlContent("SHENYU.COMMON.CALCEL")}
+         onCancel={onCancel}
+         onOk={this.handleSubmit}
++        confirmLoading={importing}
++        okButtonProps={{ disabled: importing }}
+         keepDOM
+         lazyRender={false}
+         title={getIntlContent("SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.TITLE")}
+diff --git a/src/routes/Document/components/ImportSwaggerModal.test.js b/src/routes/Document/components/ImportSwaggerModal.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..531e55d6bca8053b883bb1f61044c07c4218df2f
+--- /dev/null
++++ b/src/routes/Document/components/ImportSwaggerModal.test.js
+@@ -0,0 +1,69 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements. See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License. You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import React from "react";
++import {
++  act,
++  fireEvent,
++  render,
++  screen,
++  waitFor,
++} from "@testing-library/react";
++import { importSwagger } from "../../../services/api";
++import ImportSwaggerModal from "./ImportSwaggerModal";
++
++jest.mock("../../../services/api", () => ({ importSwagger: jest.fn() }));
++jest.mock("../../../utils/IntlUtils", () => ({ getIntlContent: (key) => key }));
++jest.mock("../../../components/ui/feedback", () => ({
++  message: { error: jest.fn(), success: jest.fn() },
++}));
++
++it("sends one import while pending and allows a retry after failure", async () => {
++  let finishImport;
++  importSwagger
++    .mockImplementationOnce(
++      () =>
++        new Promise((resolve) => {
++          finishImport = resolve;
++        }),
++    )
++    .mockResolvedValue({ code: 200 });
++  const onOk = jest.fn();
++  render(
++    <ImportSwaggerModal visible currentProjectName="Inventory" onOk={onOk} />,
++  );
++  fireEvent.change(
++    screen.getByLabelText("SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.URL"),
++    { target: { value: "http://inventory.example.test/v3/api-docs" } },
++  );
++  const confirm = screen.getByRole("button", { name: "SHENYU.COMMON.SURE" });
++  fireEvent.click(confirm);
++  await waitFor(() => expect(importSwagger).toHaveBeenCalledTimes(1));
++
++  await act(async () => fireEvent.click(confirm));
++  expect(importSwagger).toHaveBeenCalledTimes(1);
++
++  await act(async () => finishImport({ code: 500, message: "Import failed" }));
++  expect(onOk).not.toHaveBeenCalled();
++  fireEvent.click(confirm);
++  await waitFor(() => expect(onOk).toHaveBeenCalledTimes(1));
++  expect(importSwagger).toHaveBeenCalledTimes(2);
++  expect(importSwagger).toHaveBeenLastCalledWith({
++    projectName: "Inventory",
++    swaggerUrl: "http://inventory.example.test/v3/api-docs",
++  });
++});

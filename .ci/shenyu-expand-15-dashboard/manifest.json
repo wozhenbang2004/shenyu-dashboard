@@ -1,0 +1,77 @@
+{
+  "base": "ec6d9d644547c4453afc33a29f6f99d5d4fb88c7",
+  "cases": {
+    "15": {
+      "test": "src/routes/System/Role/List.test.js",
+      "baseline_failures": [
+        "saves the most recently opened role when details arrive out of order",
+        "keeps the create form when the prior edit request completes"
+      ],
+      "baseline": {
+        "sha256": "0a340a0cfe6b06f8fb91907e702a02217b49e6164bb3cea313eccbf7f14f3372",
+        "tree": "25d902c8d15280340a04701ac5fd0e7c68d8d3c5"
+      },
+      "candidate": {
+        "sha256": "77a34b3c387596a37604ea6eaa8895012149bd960782c9341653b6c28a0d4741",
+        "tree": "5460abd7ac25299d20e948a4eb0f55fab3d5b102"
+      }
+    },
+    "16": {
+      "test": "src/routes/System/User/Deletion.test.js",
+      "baseline_failures": [
+        "reloads a populated page after deleting one of 13 matching users"
+      ],
+      "baseline": {
+        "sha256": "7a7e099b1e15f8a6110041e09d03acc7caf918883d8ad0fc17c334c531ebbb8a",
+        "tree": "d843ac50bda060637e0812268f3d7a99f64cf3c0"
+      },
+      "candidate": {
+        "sha256": "28e7a90913932f36b8dc182f963b12bfb031c1364b3a4be59bace6960adb61f2",
+        "tree": "730efe6a1325c63526a17f8211b9288907ab1b84"
+      }
+    },
+    "17": {
+      "test": "src/routes/Document/components/ImportSwaggerModal.test.js",
+      "baseline_failures": [
+        "sends one import while pending and allows a retry after failure"
+      ],
+      "baseline": {
+        "sha256": "93e8ccdd6766536cd56d25373ea6eb6406eb6003ef6c2bc69140fc829d9764bc",
+        "tree": "a0ae59bddd3aa2326fe154a49383e8c85a653876"
+      },
+      "candidate": {
+        "sha256": "b3df71d557f33539f2d7d316a843f1df555cf241d02786100d6505ed50ff0ba0",
+        "tree": "63be8fba33fb75ea7b2b9b8d4742512ba2668de7"
+      }
+    },
+    "18": {
+      "test": "src/routes/Document/ApiDoc.selection.test.js",
+      "baseline_failures": [
+        "removes previous project actions while the selected project is loading"
+      ],
+      "baseline": {
+        "sha256": "6c5eae38b867c1fbcf5b0f3e254cf14caab12f83088451d4d9b0a96dc50b9002",
+        "tree": "dc0ca4fd0677b6819ccba85641031327788074ec"
+      },
+      "candidate": {
+        "sha256": "4100eeba6f20564412e0d691b025f856108e6bb2408f0e062df99aa2d7720f10",
+        "tree": "786e66639eac326150c4e520499de66b78e9afef"
+      }
+    },
+    "19": {
+      "test": "src/components/ui/ScalePolicyForm.test.js",
+      "baseline_failures": [
+        "blocks a time window ending at 2026-07-01 10:20:30 and saves it after correction",
+        "blocks a time window ending at 2026-07-01 09:20:30 and saves it after correction"
+      ],
+      "baseline": {
+        "sha256": "51f889a564d4a998e5bc7053c394cdc6e869d5597652c3fc7e844e72b276fda3",
+        "tree": "86850014fe1dd69b1d15431c1f7afa1f2459b1f3"
+      },
+      "candidate": {
+        "sha256": "fcdd60fbd4cf235ff47259083f020d11f6b90fac2479e9f319e491845f680e64",
+        "tree": "7703e2dfd318d99eec8b24355a0cb8b2cb5085af"
+      }
+    }
+  }
+}

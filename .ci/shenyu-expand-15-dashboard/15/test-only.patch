@@ -1,0 +1,67 @@
+diff --git a/src/routes/System/Role/List.test.js b/src/routes/System/Role/List.test.js
+index bb9d4e33c7004aa68d6a34f7b7bfaa7be99f5d3c..ec88c0341841df841fe7cf5dbc2706bba3521f02 100644
+--- a/src/routes/System/Role/List.test.js
++++ b/src/routes/System/Role/List.test.js
+@@ -62,7 +62,7 @@ jest.mock("./AddModal", () => (props) => (
+ const Role = ConnectedRole.WrappedComponent;
+ const mockDenied = new Set();
+ beforeEach(() => mockDenied.clear());
+-function setup() {
++function setup(otherRoles = []) {
+   const dispatch = jest.fn();
+   render(
+     <Role
+@@ -74,6 +74,7 @@ function setup() {
+             roleName: "Reader",
+             description: "read only",
+           },
++          ...otherRoles,
+         ],
+         total: 30,
+       }}
+@@ -145,6 +146,45 @@ it("creates only the role definition and cancels without fetching", () => {
+     }),
+   );
+ });
++it("saves the most recently opened role when details arrive out of order", () => {
++  const dispatch = setup([
++    { id: "role-2", key: "role-2", roleName: "Operator" },
++  ]);
++  const [editReader, editOperator] = screen.getAllByRole("button", {
++    name: "SHENYU.SYSTEM.EDITOR",
++  });
++  fireEvent.click(editReader);
++  const readerRequest = dispatch.mock.lastCall[0];
++  fireEvent.click(editOperator);
++  const operatorRequest = dispatch.mock.lastCall[0];
++  expect(readerRequest.payload.id).toBe("role-1");
++  expect(operatorRequest.payload.id).toBe("role-2");
++
++  act(() => operatorRequest.callback({ sysRole: { id: "role-2" } }));
++  act(() => readerRequest.callback({ sysRole: { id: "role-1" } }));
++  fireEvent.click(screen.getByRole("button", { name: "Save role" }));
++
++  expect(dispatch).toHaveBeenLastCalledWith(
++    expect.objectContaining({
++      type: "role/update",
++      payload: expect.objectContaining({ id: "role-2" }),
++    }),
++  );
++});
++it("keeps the create form when the prior edit request completes", () => {
++  const dispatch = setup();
++  fireEvent.click(screen.getByRole("button", { name: "SHENYU.SYSTEM.EDITOR" }));
++  const editRequest = dispatch.mock.lastCall[0];
++  fireEvent.click(
++    screen.getByRole("button", { name: "SHENYU.SYSTEM.ADDDATA" }),
++  );
++  act(() => editRequest.callback({ sysRole: { id: "role-1" } }));
++  fireEvent.click(screen.getByRole("button", { name: "Save role" }));
++
++  expect(dispatch).toHaveBeenLastCalledWith(
++    expect.objectContaining({ type: "role/add" }),
++  );
++});
+ it("selects without querying and deletes only chosen IDs", () => {
+   const dispatch = setup();
+   dispatch.mockClear();

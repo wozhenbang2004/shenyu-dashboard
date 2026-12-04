@@ -1,0 +1,127 @@
+diff --git a/src/routes/System/User/Deletion.test.js b/src/routes/System/User/Deletion.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..b6b9844e23fdb52b395fb296c32c267c37a6bab8
+--- /dev/null
++++ b/src/routes/System/User/Deletion.test.js
+@@ -0,0 +1,121 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import "regenerator-runtime/runtime";
++import React from "react";
++import {
++  fireEvent,
++  render,
++  screen,
++  waitFor,
++  within,
++} from "@testing-library/react";
++import { Provider } from "react-redux";
++import { createMemoryHistory } from "history";
++import createApp from "../../../runtime/createApp";
++import createLoading from "../../../utils/loading";
++import manage from "../../../models/manage";
++import { deleteUser, getAllUsers } from "../../../services/api";
++import Manage from "./index";
++
++jest.mock("../../../services/api", () => ({
++  deleteUser: jest.fn(),
++  getAllUsers: jest.fn(),
++}));
++jest.mock(
++  "../../../utils/AuthButton",
++  () =>
++    ({ children }) =>
++      typeof children === "function" ? children({}) : children,
++);
++jest.mock("../../../utils/IntlUtils", () => ({ getIntlContent: (key) => key }));
++jest.mock("../../../components/ui/feedback", () => ({
++  message: { destroy: jest.fn(), success: jest.fn(), warn: jest.fn() },
++}));
++jest.mock("./DataPermModal", () => () => null);
++
++it.each([
++  [13, 1, "member-01"],
++  [14, 2, "member-14"],
++])(
++  "reloads a populated page after deleting one of %i matching users",
++  async (total, page, survivingUser) => {
++    let users = Array.from({ length: total }, (_, index) => {
++      const id = `member-${String(index + 1).padStart(2, "0")}`;
++      return { id, userName: id, enabled: true };
++    });
++    getAllUsers.mockImplementation(
++      async ({ currentPage, pageSize, userName }) => {
++        const matches = users.filter((user) =>
++          user.userName.includes(userName),
++        );
++        return {
++          code: 200,
++          data: {
++            page: { totalCount: matches.length },
++            dataList: matches.slice(
++              (currentPage - 1) * pageSize,
++              currentPage * pageSize,
++            ),
++          },
++        };
++      },
++    );
++    deleteUser.mockImplementation(async ({ list }) => {
++      users = users.filter((user) => !list.includes(user.id));
++      return { code: 200, data: list.length };
++    });
++
++    const app = createApp({ history: createMemoryHistory() });
++    app.use(createLoading());
++    app.model(manage);
++    app.model({ namespace: "global", state: { language: "en-US" } });
++    app.model({ namespace: "role", state: { allRoles: [{ id: "reader" }] } });
++    app.start();
++    const store = app._store; // eslint-disable-line no-underscore-dangle
++    render(
++      <Provider store={store}>
++        <Manage />
++      </Provider>,
++    );
++    await screen.findByText("member-01");
++    fireEvent.change(screen.getByPlaceholderText("SHENYU.SYSTEM.USER.NAME"), {
++      target: { value: "member" },
++    });
++    fireEvent.click(
++      screen.getByRole("button", { name: "SHENYU.SYSTEM.SEARCH" }),
++    );
++    fireEvent.click(screen.getByLabelText("Next"));
++
++    const user = await screen.findByText("member-13");
++    fireEvent.click(within(user.closest("tr")).getByRole("checkbox"));
++    fireEvent.click(
++      screen.getByRole("button", { name: "SHENYU.SYSTEM.DELETEDATA" }),
++    );
++    fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++    expect(deleteUser).toHaveBeenLastCalledWith({ list: ["member-13"] });
++    await waitFor(() =>
++      expect(getAllUsers).toHaveBeenLastCalledWith({
++        currentPage: page,
++        pageSize: 12,
++        userName: "member",
++      }),
++    );
++    await screen.findByText(survivingUser);
++    expect(screen.queryByText("member-13")).toBeNull();
++  },
++);

@@ -1,0 +1,53 @@
+name: Verify five ShenYu Dashboard fixes
+on:
+  push:
+    branches: [ci/shenyu-expand-15-dashboard]
+permissions:
+  contents: read
+env:
+  DASHBOARD_SHA: ec6d9d644547c4453afc33a29f6f99d5d4fb88c7
+  HARNESS: .ci/shenyu-expand-15-dashboard
+jobs:
+  dashboard:
+    name: Dashboard / Node ${{ matrix.node }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu-dashboard
+          ref: ${{ env.DASHBOARD_SHA }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+      - name: Install the locked dependencies
+        working-directory: source
+        run: npm ci --no-audit --no-fund
+      - name: Compare each regression on the original and fixed source
+        run: python3 "control/$HARNESS/replay.py" source results
+      - name: Full Dashboard suite, lint and production build
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --version | tee ../results/node-version.txt
+          npm run test:unit 2>&1 | tee ../results/full-tests.log
+          npm run lint 2>&1 | tee ../results/lint.log
+          npm run build 2>&1 | tee ../results/build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shenyu-dashboard-15-node-${{ matrix.node }}
+          path: results/
+          retention-days: 10
