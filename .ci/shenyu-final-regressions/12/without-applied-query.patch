@@ -298,10 +298,10 @@ index 3bd9c46f7677dbd24a785904ea5d8900db53d75f..3582c1490f7cbf579a030057405ae01c
      target: { value: "beta" },
    });
 diff --git a/src/routes/System/Registry/index.js b/src/routes/System/Registry/index.js
-index 1fff433128b6def63fc99ac061099b494be91b4e..1e20f4d149d31d2e64d438e857e5849e64d1c1d1 100755
+index 1fff433128b6def63fc99ac061099b494be91b4e..551cde02f1856bdfd2de7da5e8844dc330296182 100755
 --- a/src/routes/System/Registry/index.js
 +++ b/src/routes/System/Registry/index.js
-@@ -59,13 +59,23 @@ export default class Registry extends Component {
+@@ -59,13 +59,22 @@ export default class Registry extends Component {
      this.query();
    }
  
@@ -317,7 +317,6 @@ index 1fff433128b6def63fc99ac061099b494be91b4e..1e20f4d149d31d2e64d438e857e5849e
 +    const { appliedQuery } = registry;
 +    const previousQuery = prevProps.registry.appliedQuery;
 +    if (
-+      appliedQuery &&
 +      previousQuery &&
 +      (appliedQuery.registryId !== previousQuery.registryId ||
 +        appliedQuery.address !== previousQuery.address)
