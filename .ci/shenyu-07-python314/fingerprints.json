@@ -1,0 +1,42 @@
+{
+  "base": "293a9e692900606a8842bf1a6fdc872d59c8a3d2",
+  "previous_tree": "5508ecb33aa9b9cb9c1bb666275ab2292c83b6f3",
+  "revision_paths": [
+    "test/requirements.txt"
+  ],
+  "variants": {
+    "candidate": {
+      "files": {
+        ".github/workflows/ci.yml": "f61d90d01fc36520b561d2a692ae50a52f5ba551f482f4c17cdf9dae155d5d60",
+        "client/apache_shenyu_client/register.py": "1079a873071565814c5c5971b8de31666191f0ec0c3d092e574185ccff5d4c36",
+        "test/requirements.txt": "ddc42a6b654a447cb1be6f6633cc089054eb7275eb2ad9504bac96b555f241ed",
+        "test/test_register_decorators.py": "b8791b539e517d24c809ab9562fa1b6a13fc846f9585190e8af707b1f01cac26"
+      },
+      "patch": "candidate.patch",
+      "sha256": "4f72aeab61f6a318f5da555144cecfd0c17846a039170cfc5c8b4db96bb3a201",
+      "tree": "6c21c1495a71babe25e208f8b97536f34f98c1af"
+    },
+    "old-dependencies": {
+      "files": {
+        ".github/workflows/ci.yml": "f61d90d01fc36520b561d2a692ae50a52f5ba551f482f4c17cdf9dae155d5d60",
+        "client/apache_shenyu_client/register.py": "1079a873071565814c5c5971b8de31666191f0ec0c3d092e574185ccff5d4c36",
+        "test/requirements.txt": "f17b3a1e15000b429b6701447070773cf25d32eea8627ccc4bc0e97b89509f99",
+        "test/test_register_decorators.py": "b8791b539e517d24c809ab9562fa1b6a13fc846f9585190e8af707b1f01cac26"
+      },
+      "patch": "old-dependencies.patch",
+      "sha256": "0251edb18b1c77fa2836dacae9bcefb9fa52f2b8512937375d5563707c24293b",
+      "tree": "5508ecb33aa9b9cb9c1bb666275ab2292c83b6f3"
+    },
+    "upstream": {
+      "files": {
+        ".github/workflows/ci.yml": "f61d90d01fc36520b561d2a692ae50a52f5ba551f482f4c17cdf9dae155d5d60",
+        "client/apache_shenyu_client/register.py": "b1c1943d1c85056e534d2366b3754947ca1aaba866e604d99a14c02a8fda9138",
+        "test/requirements.txt": "ddc42a6b654a447cb1be6f6633cc089054eb7275eb2ad9504bac96b555f241ed",
+        "test/test_register_decorators.py": "b8791b539e517d24c809ab9562fa1b6a13fc846f9585190e8af707b1f01cac26"
+      },
+      "patch": "upstream.patch",
+      "sha256": "0ed465edb540ddfb969cad2a8b9dc1537da0dbefe85065aa546966990f139cff",
+      "tree": "bd59f09a6e8bf1cf9d17fe4e091a208a787016d1"
+    }
+  }
+}

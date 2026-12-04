@@ -1,0 +1,68 @@
+name: Verify Python Flask registration decorator test dependencies
+'on':
+  push:
+    branches:
+    - ci/shenyu-07-python314
+permissions:
+  contents: read
+env:
+  CONTROL: .ci/shenyu-07-python314
+  BASE: 293a9e692900606a8842bf1a6fdc872d59c8a3d2
+jobs:
+  decorator:
+    name: Decorator / Python ${{ matrix.python }} / ${{ matrix.phase }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - {python: '3.7', phase: candidate}
+        - {python: '3.8', phase: candidate}
+        - {python: '3.9', phase: candidate}
+        - {python: '3.10', phase: candidate}
+        - {python: '3.11', phase: candidate}
+        - {python: '3.12', phase: candidate}
+        - {python: '3.13', phase: candidate}
+        - {python: '3.14', phase: candidate}
+        - {python: '3.14', phase: old-dependencies}
+        - {python: '3.14', phase: upstream}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        path: control
+        persist-credentials: false
+    - uses: actions/checkout@v4
+      with:
+        repository: apache/shenyu-client-python
+        ref: ${{ env.BASE }}
+        path: source
+        persist-credentials: false
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python }}
+    - name: Verify identical Flask tests and run the coverage suite
+      env:
+        PHASE: ${{ matrix.phase }}
+      run: |
+        set -euo pipefail
+        mkdir -p results
+        harness="$PWD/control/$CONTROL"
+        patch="$harness/$PHASE.patch"
+        git -C source apply --check "$patch"
+        git -C source apply --index "$patch"
+        python "$harness/verify.py" source "$PHASE" | tee results/source-identity.json
+        python --version | tee results/python-version.txt
+        python -m pip install --disable-pip-version-check pytest-cov -r source/requirements.txt -r source/test/requirements.txt 2>&1 | tee results/install.log
+        python -m pip freeze --all | tee results/pip-freeze.txt
+        status=0
+        (
+          cd source
+          python -m pytest --cov=./ --cov-report=xml:../results/coverage.xml --junitxml=../results/tests.xml test
+        ) 2>&1 | tee results/pytest.log || status=$?
+        python "$harness/verify.py" source "$PHASE" results/tests.xml "$status" | tee results/verified.json
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: decorator-py${{ matrix.python }}-${{ matrix.phase }}
+        path: results/
