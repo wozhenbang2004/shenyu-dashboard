@@ -1,0 +1,129 @@
+{
+  "base": "ec6d9d644547c4453afc33a29f6f99d5d4fb88c7",
+  "patches": {
+    "03/candidate.patch": "d4bd644324a8410e6062ef59b2d4d4f14ac7e2de1408d41ed0fcd85ff458c704",
+    "15/candidate.patch": "47f3ad4300f25dac27280b6c93e97519045bff258733c07ffc70c94b4c5c9f1b",
+    "16/candidate.patch": "4583da7fbc65c0630245bd0c15d1aac69b72425d37a7ba300fca130c724bbd6f",
+    "17/candidate.patch": "913c745e4498670ab27b6b7ddbbcb0f1a829dceeea999f67e64ddfbe1843fde9",
+    "17/previous.patch": "ee39b20a5baf788eca0f2d8201e7f8f770f87fcf73860ff1d1829a0f3cd8e5a9",
+    "17/tree-test-only.patch": "7a729691e96e79fe215ace4cf53df6db39f8b4523f9f03b87436f8397f07bfa7",
+    "17/untouched-test-only.patch": "38a0b7b9923bbabe5c8678e8680061b82c66730bca42fd5e2b4be5f068368fcb",
+    "18/candidate.patch": "b4454fa9c43643933f2f952a419f7be592a655b6c22973f2a76acfc093977459",
+    "19/candidate.patch": "862ce51f3b5f47e338dfcd23f3afffde0563d711f5bb9c5a2ada9d2637289416"
+  },
+  "combined": [
+    "03",
+    "15",
+    "16",
+    "17",
+    "18",
+    "19"
+  ],
+  "combined_tree": "8893a713c0143a718c0b8a66c9ab4e74a4b2d4f7",
+  "comparisons": {
+    "upstream-modal": {
+      "patches": [
+        "17/untouched-test-only.patch"
+      ],
+      "tree": "b5b04fd2663595a907847c0eb40191e967c995e5",
+      "tests": 2,
+      "fails": [
+        "sends one import while pending and allows a retry after failure",
+        "keeps a reopened dialog available and ignores the old import completion"
+      ]
+    },
+    "previous": {
+      "patches": [
+        "17/previous.patch",
+        "17/tree-test-only.patch"
+      ],
+      "tree": "f9ecb2dee589ac143062803549df9c28014fa1dd",
+      "tests": 9,
+      "fails": [
+        "adds the project from a dismissed import and keeps the selected API",
+        "keeps the newer project list when the older refresh replies last",
+        "refreshes a dismissed import after the current import selects its project"
+      ]
+    },
+    "candidate": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "tree": "f11d26521cbc1634bd294ea2aa2b83fbe9b99bff",
+      "tests": 9,
+      "fails": []
+    },
+    "close-reopened-dialog": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/ImportSwaggerModal.js",
+        "from": "if (isCurrentImport) onOk?.(values);",
+        "to": "onOk?.(values);"
+      },
+      "tests": 9,
+      "fails": [
+        "keeps a reopened dialog available and ignores the old import completion"
+      ]
+    },
+    "reset-on-dismissed-success": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "queryRootTag(!isCurrentImport)",
+        "to": "queryRootTag(false)"
+      },
+      "tests": 9,
+      "fails": [
+        "adds the project from a dismissed import and keeps the selected API",
+        "refreshes a dismissed import after the current import selects its project"
+      ]
+    },
+    "reuse-position-keys": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "key: previous.key",
+        "to": "key: root.key"
+      },
+      "tests": 9,
+      "fails": [
+        "adds the project from a dismissed import and keeps the selected API",
+        "refreshes a dismissed import after the current import selects its project"
+      ]
+    },
+    "commit-old-list": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "      if (rootTagRequest.current !== request) return;\n",
+        "to": ""
+      },
+      "tests": 9,
+      "fails": [
+        "keeps the newer project list when the older refresh replies last"
+      ]
+    },
+    "refresh-over-foreground": {
+      "patches": [
+        "17/candidate.patch"
+      ],
+      "edit": {
+        "file": "src/routes/Document/components/SearchApi.js",
+        "from": "    const pending = rootTagRequest.current;\n    if (keepSelection && pending && !pending.keepSelection) {\n      // Let the foreground refresh select its first project before adding background results.\n      pending.refreshAfter = true;\n      return;\n    }\n",
+        "to": ""
+      },
+      "tests": 9,
+      "fails": [
+        "refreshes a dismissed import after the current import selects its project"
+      ]
+    }
+  }
+}
