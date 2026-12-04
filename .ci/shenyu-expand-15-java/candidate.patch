@@ -1,0 +1,571 @@
+diff --git a/shenyu-plugin/shenyu-plugin-metrics/src/main/java/org/apache/shenyu/plugin/metrics/prometheus/PrometheusMetricsService.java b/shenyu-plugin/shenyu-plugin-metrics/src/main/java/org/apache/shenyu/plugin/metrics/prometheus/PrometheusMetricsService.java
+index 45e8bc91c968105184a9dd58b6fa4fd2ee93e2f3..17798f26ec36b360ef9ea1cbc9c784a3dd354151 100644
+--- a/shenyu-plugin/shenyu-plugin-metrics/src/main/java/org/apache/shenyu/plugin/metrics/prometheus/PrometheusMetricsService.java
++++ b/shenyu-plugin/shenyu-plugin-metrics/src/main/java/org/apache/shenyu/plugin/metrics/prometheus/PrometheusMetricsService.java
+@@ -17,7 +17,10 @@
+ 
+ package org.apache.shenyu.plugin.metrics.prometheus;
+ 
++import io.prometheus.client.Collector;
++import io.prometheus.client.Collector.MetricFamilySamples;
+ import io.prometheus.client.CollectorRegistry;
++import io.prometheus.client.Predicate;
+ import io.prometheus.client.exporter.HTTPServer;
+ import io.prometheus.client.hotspot.DefaultExports;
+ import io.prometheus.jmx.JmxCollector;
+@@ -32,8 +35,16 @@ import org.slf4j.LoggerFactory;
+ import javax.management.MalformedObjectNameException;
+ import java.io.IOException;
+ import java.net.InetSocketAddress;
+-import java.util.Optional;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.Collections;
++import java.util.Enumeration;
++import java.util.List;
++import java.util.Objects;
++import java.util.Properties;
++import java.util.Set;
+ import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.stream.Collectors;
+ 
+ /**
+  * Prometheus metric service.
+@@ -43,22 +54,27 @@ public final class PrometheusMetricsService implements MetricsService {
+ 
+     private static final Logger LOG = LoggerFactory.getLogger(PrometheusMetricsService.class);
+ 
++    private final List<Collector> ownedCollectors = new ArrayList<>();
++
+     private HTTPServer server;
+     
+     private final AtomicBoolean registered = new AtomicBoolean(false);
+     
+     @Override
+-    public void start(final MetricsConfig metricsConfig, final MetricsRegister metricsRegister) {
+-        startServer(metricsConfig);
++    public synchronized void start(final MetricsConfig metricsConfig, final MetricsRegister metricsRegister) {
++        if (Objects.isNull(server)) {
++            startServer(metricsConfig);
++        }
+     }
+-    
++
+     @Override
+-    public void stop() {
+-        Optional.ofNullable(server).ifPresent(server -> {
++    public synchronized void stop() {
++        if (Objects.nonNull(server)) {
+             server.close();
+-            registered.set(false);
+-            CollectorRegistry.defaultRegistry.clear();
+-        });
++            server = null;
++        }
++        // Keep the shared registry and the reporter-owned metrics available across restarts.
++        unregisterOwnedCollectors();
+     }
+ 
+     /**
+@@ -80,7 +96,6 @@ public final class PrometheusMetricsService implements MetricsService {
+     }
+ 
+     private void startServer(final MetricsConfig config) {
+-        register(config);
+         int port = config.getPort();
+         String host = config.getHost();
+         InetSocketAddress inetSocketAddress;
+@@ -89,10 +104,15 @@ public final class PrometheusMetricsService implements MetricsService {
+         } else {
+             inetSocketAddress = new InetSocketAddress(host, port);
+         }
++        Properties props = config.getProps();
++        CollectorRegistry registry = Objects.nonNull(props) && Boolean.parseBoolean(props.getProperty("jvm_enabled"))
++                ? JvmMetricsRegistry.INSTANCE : CollectorRegistry.defaultRegistry;
++        register(config);
+         try {
+-            server = new HTTPServer(inetSocketAddress, CollectorRegistry.defaultRegistry, true);
++            server = new HTTPServer(inetSocketAddress, registry, true);
+             LOG.info(String.format("Prometheus metrics HTTP server `%s:%s` start success.", inetSocketAddress.getHostString(), inetSocketAddress.getPort()));
+         } catch (final IOException ex) {
++            unregisterOwnedCollectors();
+             LOG.error("Prometheus metrics HTTP server start fail", ex);
+         }
+     }
+@@ -101,24 +121,95 @@ public final class PrometheusMetricsService implements MetricsService {
+         if (!registered.compareAndSet(false, true)) {
+             return;
+         }
+-        new LoggingQueueMetricsCollector().register();
+-        new AgentCatalogMetricsCollector().register();
+-        new AgentAdmissionMetricsCollector().register();
+-        String jvmEnabled = String.valueOf(config.getProps().getProperty("jvm_enabled"));
+-        if (StringUtils.isNotEmpty(jvmEnabled)) {
+-            boolean enabled = Boolean.parseBoolean(jvmEnabled);
+-            if (enabled) {
+-                DefaultExports.initialize();
+-            }
++        try {
++            registerConfiguredCollectors(config);
++        } catch (RuntimeException ex) {
++            unregisterOwnedCollectors();
++            throw ex;
+         }
++    }
++
++    private void registerConfiguredCollectors(final MetricsConfig config) {
++        registerCollector(new LoggingQueueMetricsCollector());
++        registerCollector(new AgentCatalogMetricsCollector());
++        registerCollector(new AgentAdmissionMetricsCollector());
+         try {
+             String jmxConfig = config.getJmxConfig();
+             if (!"null".equals(jmxConfig) && StringUtils.isNotEmpty(jmxConfig)) {
+-                new JmxCollector(jmxConfig).register();
++                registerCollector(new JmxCollector(jmxConfig));
+             }
+         } catch (MalformedObjectNameException e) {
+             LOG.error("init jmx collector error", e);
+         }
+     }
++
++    private void registerCollector(final Collector collector) {
++        collector.register();
++        ownedCollectors.add(collector);
++    }
++
++    private void unregisterOwnedCollectors() {
++        ownedCollectors.forEach(CollectorRegistry.defaultRegistry::unregister);
++        ownedCollectors.clear();
++        registered.set(false);
++    }
++
++    private static final class JvmMetricsRegistry extends CollectorRegistry {
++
++        private static final List<String> FAMILY_SUFFIXES = List.of("_total", "_created", "_sum", "_count", "_bucket", "_info", "_gsum", "_gcount");
++
++        // MemoryAllocationExports registers JVM notification listeners on construction.
++        private static final CollectorRegistry INSTANCE = new JvmMetricsRegistry();
++
++        private JvmMetricsRegistry() {
++            super(true);
++            DefaultExports.register(this);
++        }
++
++        @Override
++        public Enumeration<MetricFamilySamples> metricFamilySamples() {
++            return Collections.enumeration(mergeSamples(Collections.list(defaultRegistry.metricFamilySamples()), Collections.list(super.metricFamilySamples())));
++        }
++
++        @Override
++        public Enumeration<MetricFamilySamples> filteredMetricFamilySamples(final Predicate<String> sampleNameFilter) {
++            if (Objects.isNull(sampleNameFilter)) {
++                return metricFamilySamples();
++            }
++            List<MetricFamilySamples> jvm = Collections.list(super.filteredMetricFamilySamples(sampleNameFilter));
++            if (jvm.isEmpty()) {
++                return defaultRegistry.filteredMetricFamilySamples(sampleNameFilter);
++            }
++            // Include sibling samples so an exported shared family still takes precedence.
++            Set<String> jvmNames = metricNames(jvm);
++            jvm.forEach(family -> FAMILY_SUFFIXES.forEach(suffix -> jvmNames.add(family.name + suffix)));
++            List<MetricFamilySamples> shared = Collections.list(
++                    defaultRegistry.filteredMetricFamilySamples(name -> sampleNameFilter.test(name) || jvmNames.contains(name)));
++            return Collections.enumeration(mergeSamples(shared, jvm).stream()
++                    .map(family -> family.filter(sampleNameFilter))
++                    .filter(Objects::nonNull)
++                    .toList());
++        }
++
++        private List<MetricFamilySamples> mergeSamples(final List<MetricFamilySamples> shared, final List<MetricFamilySamples> jvm) {
++            // A shared family takes precedence only once it has samples.
++            Set<String> sharedNames = shared.stream().filter(family -> !family.samples.isEmpty())
++                    .flatMap(family -> Arrays.stream(family.getNames())).collect(Collectors.toSet());
++            List<MetricFamilySamples> jvmFallback = jvm.stream()
++                    .filter(family -> Arrays.stream(family.getNames()).noneMatch(sharedNames::contains)).toList();
++            if (!jvmFallback.isEmpty()) {
++                Set<String> fallbackNames = metricNames(jvmFallback);
++                // The formatter also writes metadata for empty families.
++                shared.removeIf(family -> family.samples.isEmpty()
++                        && Arrays.stream(family.getNames()).anyMatch(fallbackNames::contains));
++                shared.addAll(jvmFallback);
++            }
++            return shared;
++        }
++
++        private Set<String> metricNames(final List<MetricFamilySamples> samples) {
++            return samples.stream().flatMap(family -> Arrays.stream(family.getNames())).collect(Collectors.toSet());
++        }
++    }
+ }
+ 
+diff --git a/shenyu-plugin/shenyu-plugin-metrics/src/test/java/org/apache/shenyu/plugin/metrics/prometheus/PrometheusMetricsServiceLifecycleTest.java b/shenyu-plugin/shenyu-plugin-metrics/src/test/java/org/apache/shenyu/plugin/metrics/prometheus/PrometheusMetricsServiceLifecycleTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..c6bc6e76e4618f27546c49145c17093367e93115
+--- /dev/null
++++ b/shenyu-plugin/shenyu-plugin-metrics/src/test/java/org/apache/shenyu/plugin/metrics/prometheus/PrometheusMetricsServiceLifecycleTest.java
+@@ -0,0 +1,365 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package org.apache.shenyu.plugin.metrics.prometheus;
++
++import io.prometheus.client.Collector;
++import io.prometheus.client.CollectorRegistry;
++import io.prometheus.client.Counter;
++import io.prometheus.client.Gauge;
++import io.prometheus.client.GaugeMetricFamily;
++import io.prometheus.client.SummaryMetricFamily;
++import io.prometheus.client.hotspot.ClassLoadingExports;
++import org.apache.shenyu.common.config.ShenyuConfig.MetricsConfig;
++import org.apache.shenyu.common.metrics.LoggingQueueMetrics;
++import org.apache.shenyu.common.metrics.LoggingQueueMetrics.Mode;
++import org.apache.shenyu.plugin.metrics.constant.LabelNames;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.ValueSource;
++
++import java.io.IOException;
++import java.lang.reflect.Field;
++import java.net.InetAddress;
++import java.net.ServerSocket;
++import java.net.URI;
++import java.net.http.HttpClient;
++import java.net.http.HttpRequest;
++import java.net.http.HttpResponse;
++import java.time.Duration;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++import java.util.Properties;
++import java.util.concurrent.atomic.AtomicInteger;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertNotNull;
++import static org.junit.jupiter.api.Assertions.assertNull;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * Tests the Prometheus exporter against the shared application registry.
++ */
++public final class PrometheusMetricsServiceLifecycleTest {
++
++    private static final String JVM_ENABLED = "jvm_enabled";
++
++    private static final String JVM_CLASSES_LOADED = "jvm_classes_currently_loaded";
++
++    private static final String JVM_THREADS_CURRENT = "jvm_threads_current";
++
++    @Test
++    public void testRestartPreservesSharedRegistry() throws ReflectiveOperationException {
++        CollectorRegistry registry = CollectorRegistry.defaultRegistry;
++        String externalName = "external_prometheus_exporter_lifecycle_test";
++        String requestName = "shenyu_prometheus_exporter_lifecycle_test";
++        String[] queueLabels = {"collector", "mode"};
++        String[] queueLabelValues = {getClass().getName(), "single"};
++        PrometheusMetricsService service = new PrometheusMetricsService();
++        PrometheusMetricsRegister metricsRegister = new PrometheusMetricsRegister();
++        MetricsConfig config = loopbackConfig();
++        Gauge externalGauge = Gauge.build().name(externalName).help("Unrelated application metric").register();
++        LoggingQueueMetrics queue = new LoggingQueueMetrics(getClass(), Mode.SINGLE, () -> 2, () -> 10);
++        try {
++            externalGauge.set(7);
++            queue.register();
++            metricsRegister.registerCounter(requestName, null, "ShenYu request metric");
++            service.start(config, metricsRegister);
++            assertNotNull(service.getServer());
++            metricsRegister.counterIncrement(requestName, null, 1);
++            assertEquals(2.0, registry.getSampleValue(LabelNames.LOGGING_QUEUE_SIZE, queueLabels, queueLabelValues));
++
++            service.stop();
++            service.stop();
++            assertEquals(7.0, registry.getSampleValue(externalName));
++            assertNull(registry.getSampleValue(LabelNames.LOGGING_QUEUE_SIZE, queueLabels, queueLabelValues));
++
++            service.start(config, metricsRegister);
++            assertNotNull(service.getServer());
++            metricsRegister.registerCounter(requestName, null, "ShenYu request metric");
++            metricsRegister.counterIncrement(requestName, null, 1);
++            assertEquals(2.0, registry.getSampleValue(requestName + "_total"));
++            assertEquals(2.0, registry.getSampleValue(LabelNames.LOGGING_QUEUE_SIZE, queueLabels, queueLabelValues));
++        } finally {
++            service.stop();
++            queue.unregister();
++            if (Objects.nonNull(registry.getSampleValue(externalName))) {
++                registry.unregister(externalGauge);
++            }
++            removeTestCounter(metricsRegister, requestName, registry);
++        }
++    }
++
++    @Test
++    public void testJvmCollectorsFollowExporterConfiguration() throws IOException, InterruptedException, ReflectiveOperationException {
++        CollectorRegistry registry = CollectorRegistry.defaultRegistry;
++        String externalName = "external_prometheus_exporter_jvm_test";
++        String requestName = "shenyu_prometheus_exporter_jvm_test";
++        PrometheusMetricsService service = new PrometheusMetricsService();
++        PrometheusMetricsRegister metricsRegister = new PrometheusMetricsRegister();
++        MetricsConfig config = loopbackConfig();
++        Gauge externalGauge = Gauge.build().name(externalName).help("Unrelated application metric").register();
++        try {
++            externalGauge.set(7);
++            metricsRegister.registerCounter(requestName, null, "ShenYu request metric");
++            config.getProps().setProperty(JVM_ENABLED, "true");
++            service.start(config, metricsRegister);
++            metricsRegister.counterIncrement(requestName, null, 1);
++            String enabled = scrape(service);
++            assertTrue(hasSample(enabled, JVM_CLASSES_LOADED));
++            assertTrue(hasSample(enabled, JVM_THREADS_CURRENT));
++            assertTrue(enabled.contains(requestName + "_total 1.0"));
++
++            service.stop();
++            config.getProps().setProperty(JVM_ENABLED, "false");
++            service.start(config, metricsRegister);
++            metricsRegister.counterIncrement(requestName, null, 1);
++            String disabled = scrape(service);
++            assertFalse(hasSample(disabled, JVM_CLASSES_LOADED));
++            assertFalse(hasSample(disabled, JVM_THREADS_CURRENT));
++            assertTrue(disabled.contains(externalName + " 7.0"));
++            assertTrue(disabled.contains(requestName + "_total 2.0"));
++
++            service.stop();
++            config.getProps().setProperty(JVM_ENABLED, "true");
++            service.start(config, metricsRegister);
++            assertTrue(hasSample(scrape(service), JVM_CLASSES_LOADED));
++            assertNull(registry.getSampleValue(JVM_CLASSES_LOADED));
++        } finally {
++            service.stop();
++            if (Objects.nonNull(registry.getSampleValue(externalName))) {
++                registry.unregister(externalGauge);
++            }
++            removeTestCounter(metricsRegister, requestName, registry);
++        }
++    }
++
++    @ParameterizedTest
++    @ValueSource(booleans = {true, false})
++    public void testRestartDoesNotRemoveExternallyRegisteredJvmCollector(final boolean registeredBeforeStart) throws IOException, InterruptedException {
++        CollectorRegistry registry = CollectorRegistry.defaultRegistry;
++        ClassLoadingExports external = null;
++        PrometheusMetricsService service = new PrometheusMetricsService();
++        PrometheusMetricsRegister metricsRegister = new PrometheusMetricsRegister();
++        MetricsConfig config = loopbackConfig();
++        try {
++            if (registeredBeforeStart) {
++                external = new ClassLoadingExports().register();
++            }
++            config.getProps().setProperty(JVM_ENABLED, "true");
++            service.start(config, metricsRegister);
++            if (!registeredBeforeStart) {
++                external = new ClassLoadingExports().register();
++            }
++            String enabled = scrape(service);
++            assertEquals(1L, countSamples(enabled, JVM_CLASSES_LOADED));
++            assertTrue(hasSample(enabled, JVM_THREADS_CURRENT));
++            String filtered = scrape(service, "?name%5B%5D=" + JVM_CLASSES_LOADED);
++            assertEquals(1L, countSamples(filtered, JVM_CLASSES_LOADED));
++            assertFalse(hasSample(filtered, JVM_THREADS_CURRENT));
++
++            service.stop();
++            config.getProps().setProperty(JVM_ENABLED, "false");
++            service.start(config, metricsRegister);
++            String disabled = scrape(service);
++            assertTrue(hasSample(disabled, JVM_CLASSES_LOADED));
++            assertFalse(hasSample(disabled, JVM_THREADS_CURRENT));
++        } finally {
++            service.stop();
++            if (Objects.nonNull(external)) {
++                registry.unregister(external);
++            }
++        }
++    }
++
++    @ParameterizedTest
++    @ValueSource(booleans = {true, false})
++    public void testFilteredScrapeKeepsSharedFamilyPrecedence(final boolean summary) throws IOException, InterruptedException {
++        String appMetric = "process_cpu_seconds";
++        String sharedSample = summary ? appMetric + "_sum" : appMetric;
++        String jvmSample = appMetric + "_total";
++        Collector external = externalProcessMetric(appMetric, summary).register();
++        String unrelatedName = "external_prometheus_exporter_unselected_test";
++        AtomicInteger unrelatedCollections = new AtomicInteger();
++        Collector unrelated = new Collector() {
++            @Override
++            public List<MetricFamilySamples> collect() {
++                return List.of(new GaugeMetricFamily(unrelatedName, "Unselected metric", unrelatedCollections.incrementAndGet()));
++            }
++        }.register();
++        PrometheusMetricsService service = new PrometheusMetricsService();
++        MetricsConfig config = loopbackConfig();
++        try {
++            config.getProps().setProperty(JVM_ENABLED, "true");
++            service.start(config, new PrometheusMetricsRegister());
++            String full = scrape(service);
++            assertTrue(full.contains(sharedSample + " 234.0"));
++            assertFalse(hasSample(full, jvmSample));
++            int collected = unrelatedCollections.get();
++            assertFalse(hasSample(scrape(service, "?name%5B%5D=" + jvmSample), jvmSample));
++            assertEquals(collected, unrelatedCollections.get());
++            assertTrue(scrape(service, "?name%5B%5D=" + sharedSample).contains(sharedSample + " 234.0"));
++            assertFalse(hasSample(scrape(service, "?name%5B%5D=missing_metric"), unrelatedName));
++            assertEquals(collected, unrelatedCollections.get());
++        } finally {
++            service.stop();
++            CollectorRegistry.defaultRegistry.unregister(unrelated);
++            CollectorRegistry.defaultRegistry.unregister(external);
++        }
++    }
++
++    @Test
++    public void testEmptySharedFamilyFallsBackToJvmForFullAndFilteredScrapes() throws IOException, InterruptedException {
++        Gauge external = Gauge.build().name(JVM_CLASSES_LOADED).help("Application loaded classes").labelNames("source").register();
++        PrometheusMetricsService service = new PrometheusMetricsService();
++        MetricsConfig config = loopbackConfig();
++        try {
++            config.getProps().setProperty(JVM_ENABLED, "true");
++            service.start(config, new PrometheusMetricsRegister());
++            for (String query : List.of("", "?name%5B%5D=" + JVM_CLASSES_LOADED)) {
++                String fallback = scrape(service, query);
++                assertEquals(1L, countSamples(fallback, JVM_CLASSES_LOADED));
++                assertFalse(fallback.contains("# HELP " + JVM_CLASSES_LOADED + " Application loaded classes"));
++                assertEquals(1L, fallback.lines().filter(line -> line.startsWith("# TYPE " + JVM_CLASSES_LOADED + " ")).count());
++            }
++
++            external.labels("app").set(234);
++            for (String query : List.of("", "?name%5B%5D=" + JVM_CLASSES_LOADED)) {
++                String shared = scrape(service, query);
++                assertEquals(1L, countSamples(shared, JVM_CLASSES_LOADED));
++                assertTrue(shared.contains(JVM_CLASSES_LOADED + "{source=\"app\",} 234.0"));
++                assertEquals(1L, shared.lines().filter(line -> line.startsWith("# TYPE " + JVM_CLASSES_LOADED + " ")).count());
++            }
++        } finally {
++            service.stop();
++            CollectorRegistry.defaultRegistry.unregister(external);
++        }
++    }
++
++    @Test
++    public void testFailedBindReleasesOwnedCollectorsForRetry() throws IOException, InterruptedException {
++        PrometheusMetricsService service = new PrometheusMetricsService();
++        PrometheusMetricsRegister metricsRegister = new PrometheusMetricsRegister();
++        MetricsConfig config = loopbackConfig();
++        try (ServerSocket occupied = new ServerSocket(0, 1, InetAddress.getByName(config.getHost()))) {
++            config.setPort(occupied.getLocalPort());
++            config.getProps().setProperty(JVM_ENABLED, "true");
++            service.start(config, metricsRegister);
++            assertNull(service.getServer());
++            assertFalse(service.getRegistered().get());
++
++            config.setPort(0);
++            config.getProps().setProperty(JVM_ENABLED, "false");
++            service.start(config, metricsRegister);
++            assertFalse(hasSample(scrape(service), JVM_CLASSES_LOADED));
++        } finally {
++            service.stop();
++        }
++    }
++
++    @Test
++    public void testFailedCollectorRegistrationReleasesEarlierOwnedCollectors() {
++        CollectorRegistry registry = CollectorRegistry.defaultRegistry;
++        PrometheusMetricsService service = new PrometheusMetricsService();
++        PrometheusMetricsRegister metricsRegister = new PrometheusMetricsRegister();
++        MetricsConfig config = loopbackConfig();
++        AgentCatalogMetricsCollector external = new AgentCatalogMetricsCollector().register();
++        try {
++            assertThrows(IllegalArgumentException.class, () -> service.start(config, metricsRegister));
++            assertFalse(service.getRegistered().get());
++        } finally {
++            registry.unregister(external);
++            service.stop();
++        }
++        try {
++            service.start(config, metricsRegister);
++            assertNotNull(service.getServer());
++        } finally {
++            service.stop();
++        }
++    }
++
++    @Test
++    public void testInvalidPortDoesNotRegisterCollectors() {
++        PrometheusMetricsService service = new PrometheusMetricsService();
++        PrometheusMetricsRegister metricsRegister = new PrometheusMetricsRegister();
++        MetricsConfig config = loopbackConfig();
++        config.setPort(-1);
++        try {
++            assertThrows(IllegalArgumentException.class, () -> service.start(config, metricsRegister));
++            assertFalse(service.getRegistered().get());
++        } finally {
++            service.stop();
++        }
++    }
++
++    private Collector externalProcessMetric(final String name, final boolean summary) {
++        if (!summary) {
++            Gauge gauge = Gauge.build().name(name).help("Application process time").create();
++            gauge.set(234);
++            return gauge;
++        }
++        return new Collector() {
++            @Override
++            public List<MetricFamilySamples> collect() {
++                return List.of(new SummaryMetricFamily(name, "Application process time", 7, 234));
++            }
++        };
++    }
++
++    private String scrape(final PrometheusMetricsService service) throws IOException, InterruptedException {
++        return scrape(service, "");
++    }
++
++    private String scrape(final PrometheusMetricsService service, final String query) throws IOException, InterruptedException {
++        assertNotNull(service.getServer());
++        URI uri = URI.create("http://127.0.0.1:" + service.getServer().getPort() + "/metrics" + query);
++        HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5)).build();
++        HttpResponse<String> response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
++        assertEquals(200, response.statusCode());
++        return response.body();
++    }
++
++    private boolean hasSample(final String scrape, final String name) {
++        return countSamples(scrape, name) > 0;
++    }
++
++    private long countSamples(final String scrape, final String name) {
++        return scrape.lines().filter(line -> line.startsWith(name + " ") || line.startsWith(name + "{")).count();
++    }
++
++    private MetricsConfig loopbackConfig() {
++        MetricsConfig config = new MetricsConfig();
++        config.setHost("127.0.0.1");
++        config.setPort(0);
++        config.setProps(new Properties());
++        return config;
++    }
++
++    private void removeTestCounter(final PrometheusMetricsRegister metricsRegister, final String requestName, final CollectorRegistry registry)
++            throws ReflectiveOperationException {
++        Field field = PrometheusMetricsRegister.class.getDeclaredField("COUNTER_MAP");
++        field.setAccessible(true);
++        Counter counter = (Counter) ((Map<?, ?>) field.get(metricsRegister)).remove(requestName);
++        if (Objects.nonNull(counter) && Objects.nonNull(registry.getSampleValue(requestName + "_total"))) {
++            registry.unregister(counter);
++        }
++    }
++}

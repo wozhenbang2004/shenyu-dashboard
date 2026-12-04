@@ -1,0 +1,71 @@
+name: ShenYu Prometheus exporter restart review
+on:
+  push:
+    branches: [ci/shenyu-expand-15-java]
+permissions:
+  contents: read
+env:
+  UPSTREAM_SHA: 748da141990520980bde11002d9c256bcb6d9c8a
+  MODULE: shenyu-plugin/shenyu-plugin-metrics
+  CONTROLS: .ci/shenyu-expand-15-java
+jobs:
+  metrics:
+    name: Prometheus / Java ${{ matrix.java }} / ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21']
+        variant: [baseline, candidate]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/shenyu
+          ref: ${{ env.UPSTREAM_SHA }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+          cache-dependency-path: source/**/pom.xml
+      - name: Replay the reviewed source
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          cd source
+          test "$(git rev-parse HEAD)" = "$UPSTREAM_SHA"
+          harness="$GITHUB_WORKSPACE/control/$CONTROLS"
+          if [ "$VARIANT" = baseline ]; then
+            patch="$harness/test-only.patch"
+            selection='PrometheusMetricsServiceLifecycleTest#testRestartPreservesSharedRegistry'
+            goal=test
+          else
+            patch="$harness/candidate.patch"
+            selection='Prometheus*Test'
+            goal=verify
+          fi
+          sha256sum "$patch" | tee ../results/patch.sha256
+          git apply --index "$patch"
+          git diff --cached --check
+          git write-tree | tee ../results/git-tree.txt
+          java -version 2>&1 | tee ../results/java-version.txt
+          maven="$GITHUB_WORKSPACE/control/.ci/shenyu-unsubmitted-r2"
+          status=0
+          bash "$maven/with-maven-wrapper.sh" -s "$maven/maven-settings.xml" -B -ntp -pl "$MODULE" -am "$goal" -Prelease             -DskipRemoteResources=true -Djacoco.skip=true -Dmaven.javadoc.skip=true             -Dtest="$selection" -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | tee ../results/maven.log || status=$?
+          cp "$MODULE"/target/surefire-reports/TEST-*Prometheus*.xml ../results/
+          python3 "$harness/verify.py" "$VARIANT" "$status" ../results | tee ../results/summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shenyu-8638-java-${{ matrix.java }}-${{ matrix.variant }}
+          path: results/
+          retention-days: 10
