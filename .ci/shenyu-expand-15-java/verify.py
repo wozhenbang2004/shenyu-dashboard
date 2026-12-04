@@ -21,7 +21,8 @@ if variant == "baseline":
     assert total == dict(tests=1, errors=0, failures=1, skipped=0), total
     failure = regression.find("failure")
     assert failure is not None
-    assert "expected: <7.0> but was: <null>" in failure.attrib["message"], failure.attrib
+    failure_details = failure.attrib.get("message", "") + (failure.text or "")
+    assert "expected: <7.0> but was: <null>" in failure_details, failure_details
 else:
     assert status == "0"
     assert total["tests"] > 1

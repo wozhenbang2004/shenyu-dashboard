@@ -1,7 +1,7 @@
 name: ShenYu Prometheus exporter restart review
 on:
   push:
-    branches: [ci/shenyu-expand-15-java]
+    branches: [ci/shenyu-expand-15-java-verified]
 permissions:
   contents: read
 env:
