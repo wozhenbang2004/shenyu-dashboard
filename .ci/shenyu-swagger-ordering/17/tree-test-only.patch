@@ -1,0 +1,501 @@
+diff --git a/src/routes/Document/ApiDoc.swaggerImport.test.js b/src/routes/Document/ApiDoc.swaggerImport.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..e3ece8cf58d19f51ab15d4ab8c3d9a0ad9f54566
+--- /dev/null
++++ b/src/routes/Document/ApiDoc.swaggerImport.test.js
+@@ -0,0 +1,495 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import React from "react";
++import {
++  act,
++  fireEvent,
++  render,
++  screen,
++  waitFor,
++  within,
++} from "@testing-library/react";
++import {
++  deleteTag,
++  getApi,
++  getApiDetail,
++  getApiMockRequest,
++  getRootTag,
++  getTagDetail,
++  importSwagger,
++  updateApi,
++  updateTag,
++} from "../../services/api";
++import ConnectedApiDoc from "./ApiDoc";
++
++jest.mock("../../utils/IntlUtils", () => ({ getIntlContent: (key) => key }));
++jest.mock("./components/ApiDebug", () => () => null);
++jest.mock("../../components/ui/feedback", () => ({
++  message: { error: jest.fn(), success: jest.fn() },
++}));
++jest.mock("../../services/api", () => ({
++  deleteTag: jest.fn(),
++  getRootTag: jest.fn(),
++  getTagDetail: jest.fn(),
++  getApi: jest.fn(),
++  getApiDetail: jest.fn(),
++  getApiMockRequest: jest.fn(),
++  importSwagger: jest.fn(),
++  updateApi: jest.fn(),
++  updateTag: jest.fn(),
++}));
++
++const ApiDoc = ConnectedApiDoc.WrappedComponent;
++const inventory = { id: "inventory", name: "/inventory" };
++const orders = { id: "orders", name: "/orders", tagDesc: "Orders project" };
++const archived = { id: "archived", name: "/archived-inventory" };
++const imported = { id: "imported", name: "/imported-inventory" };
++const orderList = {
++  id: "list-orders",
++  apiPath: "/orders/list",
++  httpMethod: 0,
++  apiDesc: "Orders API description",
++  contextPath: "/orders",
++  consume: "application/json",
++  produce: "application/json",
++  version: "1.0",
++  rpcType: "http",
++  state: 1,
++  apiOwner: "admin",
++  apiSource: 3,
++  tags: [orders],
++};
++
++function success(data) {
++  return { code: 200, data };
++}
++
++function deferResponse() {
++  let reply;
++  const response = new Promise((resolve) => {
++    reply = resolve;
++  });
++  const resolve = (data) => reply(success(data));
++  return {
++    response,
++    resolve,
++    finish: (data) => act(async () => resolve(data)),
++  };
++}
++
++async function openDocuments(projects = [inventory, orders]) {
++  getRootTag.mockResolvedValue(success(projects));
++  getTagDetail.mockImplementation(async (id) =>
++    success(
++      [inventory, orders, archived, imported].find((root) => root.id === id),
++    ),
++  );
++  getApi.mockImplementation(async (id) =>
++    success({ dataList: id === orders.id ? [orderList] : [] }),
++  );
++  getApiDetail.mockResolvedValue(success(orderList));
++  getApiMockRequest.mockResolvedValue(success({}));
++  render(<ApiDoc dispatch={jest.fn()} />);
++  await screen.findByRole("heading", { name: inventory.name });
++}
++
++function tree() {
++  return within(screen.getByRole("tree"));
++}
++
++async function expand(project) {
++  const item = (await tree().findByText(project.name)).closest(
++    '[role="treeitem"]',
++  );
++  fireEvent.click(within(item).getByRole("button"));
++}
++
++async function startImport(projectName) {
++  const pending = deferResponse();
++  importSwagger.mockReturnValueOnce(pending.response);
++  fireEvent.click(
++    await tree().findByRole("button", {
++      name: "SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER",
++    }),
++  );
++  const title = await screen.findByText(
++    "SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.TITLE",
++  );
++  const dialog = within(title.closest('[role="dialog"]'));
++  await act(async () => {
++    fireEvent.change(
++      dialog.getByLabelText(
++        "SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.PROJECT.NAME",
++      ),
++      { target: { value: projectName } },
++    );
++  });
++  const swaggerUrl = "https://spec.example.test/openapi.json";
++  await act(async () => {
++    fireEvent.change(
++      dialog.getByLabelText("SHENYU.DOCUMENT.APIDOC.IMPORT.SWAGGER.URL"),
++      { target: { value: swaggerUrl } },
++    );
++  });
++  fireEvent.click(dialog.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++  await waitFor(() =>
++    expect(importSwagger).toHaveBeenLastCalledWith({ projectName, swaggerUrl }),
++  );
++  return {
++    finish: pending.finish,
++    dismiss: () =>
++      fireEvent.click(
++        dialog.getByRole("button", { name: "SHENYU.COMMON.CALCEL" }),
++      ),
++  };
++}
++
++beforeEach(() => jest.resetAllMocks());
++
++it("adds the project from a dismissed import and keeps the selected API", async () => {
++  await openDocuments();
++  await expand(inventory);
++  const oldImport = await startImport(archived.name);
++  oldImport.dismiss();
++  await expand(orders);
++  fireEvent.click(await tree().findByText(orderList.apiPath));
++  await screen.findByText(orderList.apiDesc);
++
++  getRootTag.mockResolvedValueOnce(success([archived, inventory, orders]));
++  await oldImport.finish();
++  await tree().findByText(archived.name);
++
++  expect(screen.getByText(orderList.apiDesc)).toBeTruthy();
++  expect(
++    tree()
++      .getByText(orderList.apiPath)
++      .closest('[role="treeitem"]')
++      .getAttribute("aria-selected"),
++  ).toBe("true");
++  expect(getApiDetail.mock.calls).toEqual([[orderList.id]]);
++  expect(getTagDetail.mock.calls).toEqual([[inventory.id]]);
++});
++
++it("keeps the newer project list when the older refresh replies last", async () => {
++  await openDocuments();
++  await expand(inventory);
++  const oldImport = await startImport(archived.name);
++  oldImport.dismiss();
++  const currentImport = await startImport(imported.name);
++
++  const previousRefresh = deferResponse();
++  getRootTag.mockReturnValueOnce(previousRefresh.response);
++  await oldImport.finish();
++  expect(getRootTag).toHaveBeenCalledTimes(2);
++
++  getRootTag.mockResolvedValueOnce(
++    success([imported, archived, inventory, orders]),
++  );
++  await currentImport.finish();
++  await screen.findByRole("heading", { name: imported.name });
++  expect(getRootTag).toHaveBeenCalledTimes(3);
++
++  await previousRefresh.finish([archived, inventory, orders]);
++  expect(
++    tree()
++      .getByText(imported.name)
++      .closest('[role="treeitem"]')
++      .getAttribute("aria-selected"),
++  ).toBe("true");
++  expect(screen.getByRole("heading", { name: imported.name })).toBeTruthy();
++  expect(getTagDetail.mock.calls).toEqual([[inventory.id], [imported.id]]);
++});
++
++it("refreshes a dismissed import after the current refresh selects the first project", async () => {
++  await openDocuments();
++  await expand(inventory);
++  const oldImport = await startImport(archived.name);
++  oldImport.dismiss();
++  const currentImport = await startImport(imported.name);
++
++  const currentRefresh = deferResponse();
++  getRootTag.mockReturnValueOnce(currentRefresh.response);
++  await currentImport.finish();
++  getRootTag.mockResolvedValueOnce(
++    success([archived, imported, inventory, orders]),
++  );
++  await oldImport.finish();
++  await currentRefresh.finish([imported, inventory, orders]);
++  await tree().findByText(archived.name);
++
++  const project = tree().getByText(imported.name).closest('[role="treeitem"]');
++  expect(project.getAttribute("aria-selected")).toBe("true");
++  expect(screen.getByRole("heading", { name: imported.name })).toBeTruthy();
++  expect(getTagDetail.mock.calls).toEqual([[inventory.id], [imported.id]]);
++});
++
++it("updates an expanded imported project while leaving another API selected", async () => {
++  await openDocuments();
++  await expand(inventory);
++  const oldImport = await startImport("inventory");
++  oldImport.dismiss();
++  await expand(orders);
++  fireEvent.click(await tree().findByText(orderList.apiPath));
++  await screen.findByText(orderList.apiDesc);
++  const readsBeforeImport = getApi.mock.calls.length;
++  getApi.mockResolvedValueOnce(
++    success({
++      dataList: [
++        { id: "list-stock", apiPath: "/inventory/stock", httpMethod: 0 },
++      ],
++    }),
++  );
++  await oldImport.finish();
++
++  await tree().findByText("/inventory/stock");
++  expect(getApi.mock.calls.slice(readsBeforeImport)).toEqual([[inventory.id]]);
++  expect(screen.getByText(orderList.apiDesc)).toBeTruthy();
++  const selected = tree()
++    .getByText(orderList.apiPath)
++    .closest('[role="treeitem"]');
++  expect(selected.getAttribute("aria-selected")).toBe("true");
++});
++
++it("keeps imported APIs when an older branch load finishes afterward", async () => {
++  await openDocuments();
++  await expand(inventory);
++  const oldImport = await startImport("orders");
++  oldImport.dismiss();
++
++  const earlierLoad = deferResponse();
++  getApi.mockReturnValueOnce(earlierLoad.response);
++  await expand(orders);
++  expect(getApi).toHaveBeenLastCalledWith(orders.id);
++  getApi.mockResolvedValueOnce(success({ dataList: [orderList] }));
++  await oldImport.finish();
++  await tree().findByText(orderList.apiPath);
++  await earlierLoad.finish({ dataList: [] });
++
++  expect(tree().getByText(orderList.apiPath)).toBeTruthy();
++  expect(screen.getByRole("heading", { name: inventory.name })).toBeTruthy();
++});
++
++it("keeps the selected operation when its reimport replaces the API record", async () => {
++  await openDocuments();
++  await expand(orders);
++  const oldImport = await startImport("orders");
++  oldImport.dismiss();
++  fireEvent.click(await tree().findByText(orderList.apiPath));
++  await screen.findByText(orderList.apiDesc);
++
++  const updatedOrderList = {
++    ...orderList,
++    id: "reimported-list",
++    apiDesc: "Updated orders API description",
++  };
++  getApi.mockResolvedValueOnce(
++    success({
++      dataList: [
++        { id: "new-api", apiPath: "/orders/create", httpMethod: 0 },
++        { id: "submit-orders", apiPath: orderList.apiPath, httpMethod: 2 },
++        updatedOrderList,
++      ],
++    }),
++  );
++  getApiDetail.mockResolvedValueOnce(success(updatedOrderList));
++  await oldImport.finish();
++
++  await screen.findByText(updatedOrderList.apiDesc);
++  expect(screen.queryByText(orderList.apiDesc)).toBeNull();
++  const matches = tree().getAllByText(updatedOrderList.apiPath);
++  expect(
++    matches.map((entry) =>
++      entry.closest('[role="treeitem"]').getAttribute("aria-selected"),
++    ),
++  ).toEqual(["false", "true"]);
++  expect(getApiDetail.mock.calls).toEqual([
++    [orderList.id],
++    [updatedOrderList.id],
++  ]);
++});
++
++it.each(["after rendering", "in the same render"])(
++  "keeps the imported project when a tag edit saves %s",
++  async (when) => {
++    await openDocuments();
++    await expand(inventory);
++    const oldImport = await startImport(archived.name);
++    oldImport.dismiss();
++    fireEvent.click(await tree().findByText(orders.name));
++    await screen.findByRole("heading", { name: orders.name });
++
++    const save = deferResponse();
++    updateTag.mockReturnValueOnce(save.response);
++    fireEvent.click(
++      screen.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.EDIT" }),
++    );
++    const title = await screen.findByText("SHENYU.DOCUMENT.TAG");
++    const dialog = within(title.closest('[role="dialog"]'));
++    const newName = "/order-history";
++    await act(async () => {
++      fireEvent.change(dialog.getByLabelText("SHENYU.DOCUMENT.TAG.NAME"), {
++        target: { value: newName },
++      });
++    });
++    fireEvent.click(dialog.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++    await waitFor(() =>
++      expect(updateTag).toHaveBeenCalledWith(
++        expect.objectContaining({ id: orders.id, name: newName }),
++      ),
++    );
++    const rootRead = deferResponse();
++    getRootTag.mockReturnValueOnce(rootRead.response);
++    await oldImport.finish();
++    const projects = [archived, inventory, orders];
++    if (when === "after rendering") {
++      await rootRead.finish(projects);
++      await tree().findByText(archived.name);
++      await save.finish();
++    } else {
++      await act(async () => {
++        rootRead.resolve(projects);
++        await rootRead.response;
++        save.resolve();
++      });
++    }
++
++    expect(tree().getByText(archived.name)).toBeTruthy();
++    expect(tree().getByText(newName)).toBeTruthy();
++    expect(screen.getByRole("heading", { name: newName })).toBeTruthy();
++  },
++);
++
++it("does not restore a deleted project from an older import refresh", async () => {
++  await openDocuments([inventory, orders, archived]);
++  await expand(archived);
++  const oldImport = await startImport(archived.name);
++  oldImport.dismiss();
++  const previousRefresh = deferResponse();
++  getRootTag.mockReturnValueOnce(previousRefresh.response);
++  await oldImport.finish();
++  expect(getRootTag).toHaveBeenCalledTimes(2);
++
++  fireEvent.click(await tree().findByText(archived.name));
++  await screen.findByRole("heading", { name: archived.name });
++  deleteTag.mockResolvedValueOnce(success());
++  getRootTag.mockResolvedValueOnce(success([inventory, orders]));
++  fireEvent.click(
++    screen.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.DELETE" }),
++  );
++  const confirmation = await screen.findByText("SHENYU.COMMON.DELETE");
++  fireEvent.click(
++    within(confirmation.closest(".semi-popconfirm")).getByRole("button", {
++      name: "SHENYU.COMMON.SURE",
++    }),
++  );
++  await waitFor(() => expect(tree().queryByText(archived.name)).toBeNull());
++  expect(deleteTag).toHaveBeenCalledWith([archived.id]);
++  await previousRefresh.finish([archived, inventory, orders]);
++
++  expect(tree().queryByText(archived.name)).toBeNull();
++  expect(screen.getByRole("heading", { name: inventory.name })).toBeTruthy();
++});
++
++it("keeps the edited API selected when an import replaces its record", async () => {
++  await openDocuments();
++  await expand(orders);
++  const oldImport = await startImport("orders");
++  oldImport.dismiss();
++  fireEvent.click(await tree().findByText(orderList.apiPath));
++  await screen.findByText(orderList.apiDesc);
++
++  const edited = {
++    ...orderList,
++    apiPath: "/orders/history",
++    apiDesc: "Edited orders API",
++  };
++  updateApi.mockResolvedValueOnce(success());
++  getApiDetail.mockResolvedValueOnce(success(edited));
++  fireEvent.click(
++    screen.getByRole("button", { name: "SHENYU.BUTTON.SYSTEM.EDIT" }),
++  );
++  const title = await screen.findByText("SHENYU.DOCUMENT.APIDOC.TITLE");
++  const dialog = within(title.closest('[role="dialog"]'));
++  await act(async () => {
++    fireEvent.change(dialog.getByLabelText("SHENYU.DOCUMENT.APIDOC.APIPATH"), {
++      target: { value: edited.apiPath },
++    });
++  });
++  fireEvent.click(dialog.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
++  await screen.findByText(edited.apiDesc);
++  expect(updateApi).toHaveBeenCalledWith(
++    expect.objectContaining({ id: orderList.id, apiPath: edited.apiPath }),
++  );
++
++  const reimported = {
++    ...edited,
++    id: "updated-history",
++    apiDesc: "Imported order history",
++  };
++  getApi.mockResolvedValueOnce(
++    success({
++      dataList: [{ ...orderList, id: "old-path-operation" }, reimported],
++    }),
++  );
++  getApiDetail.mockResolvedValueOnce(success(reimported));
++  await oldImport.finish();
++
++  await screen.findByText(reimported.apiDesc);
++  const selected = tree()
++    .getByText(edited.apiPath)
++    .closest('[role="treeitem"]');
++  expect(selected.getAttribute("aria-selected")).toBe("true");
++  expect(getApiDetail).toHaveBeenLastCalledWith(reimported.id);
++});
++
++it.each(["project list", "API list"])(
++  "keeps an earlier import when its %s succeeds after another refresh fails",
++  async (waitingFor) => {
++    await openDocuments();
++    await expand(inventory);
++    const earlier = await startImport(inventory.name);
++    earlier.dismiss();
++    const pending = deferResponse();
++    if (waitingFor === "project list") {
++      getRootTag.mockReturnValueOnce(pending.response);
++    } else {
++      getApi.mockReturnValueOnce(pending.response);
++    }
++    await earlier.finish();
++
++    const later = await startImport(archived.name);
++    later.dismiss();
++    getRootTag.mockResolvedValueOnce({
++      code: 500,
++      message: "Unable to list projects",
++    });
++    await later.finish();
++
++    const newApis = {
++      dataList: [{ id: "stock", apiPath: "/inventory/stock", httpMethod: 0 }],
++    };
++    if (waitingFor === "project list") {
++      getApi.mockResolvedValueOnce(success(newApis));
++      await pending.finish([inventory, orders]);
++    } else {
++      await pending.finish(newApis);
++    }
++    await tree().findByText("/inventory/stock");
++    expect(screen.getByRole("heading", { name: inventory.name })).toBeTruthy();
++  },
++);
