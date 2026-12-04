@@ -249,3 +249,42 @@ it("keeps the custom gateway's field name for an unregistered descriptor and rep
     { ...broken, paramName: "/" },
   ]);
 });
+
+it("keeps the remaining condition name editable after removing a preceding row", async () => {
+  const h = mount({
+    type: 1,
+    matchMode: 0,
+    selectorConditions: [
+      {
+        paramType: "uri",
+        paramName: "/",
+        operator: "pathPattern",
+        paramValue: "/fixture",
+      },
+      {
+        paramType: "header",
+        paramName: "X-Remaining",
+        operator: "=",
+        paramValue: "expected",
+      },
+    ],
+  });
+  h.resolve([]);
+  fireEvent.click(
+    screen.getAllByRole("button", { name: "SHENYU.COMMON.DELETE.NAME" })[0],
+  );
+  const name = screen.getByDisplayValue("X-Remaining");
+  expect(name.closest('[style*="display: none"]')).toBeNull();
+  expect(name.value).toBe("X-Remaining");
+  fireEvent.change(name, { target: { value: "X-Updated" } });
+  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
+  await waitFor(() => expect(h.handleOk).toHaveBeenCalledTimes(1));
+  expect(h.handleOk.mock.calls[0][0].selectorConditions).toEqual([
+    {
+      paramType: "header",
+      paramName: "X-Updated",
+      operator: "=",
+      paramValue: "expected",
+    },
+  ]);
+});
