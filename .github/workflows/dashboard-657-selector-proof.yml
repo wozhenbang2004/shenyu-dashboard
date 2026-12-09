@@ -1,0 +1,36 @@
+name: 'Dashboard #657 selector tests'
+on:
+  push:
+    branches:
+      - work/fork-selector-657-final
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository_owner == 'wozhenbang2004'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [22.x, 24.x]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - name: Unit tests and coverage
+        run: npm run test:coverage
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-coverage-${{ matrix.node-version }}
+          path: coverage/
+          retention-days: 7
+      - run: npm run lint
+        if: matrix.node-version == '22.x'
+      - run: npm run build --if-present
