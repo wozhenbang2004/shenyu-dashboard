@@ -1,0 +1,70 @@
+# Optional validation workflow for an isolated personal-fork branch.
+# Keep this file out of the upstream Phase 4A patch.
+name: 'Dashboard #657 browser smoke proof'
+on:
+  push:
+    branches:
+      - work/fork-e2e-657-review
+permissions:
+  contents: read
+jobs:
+  browser-smoke:
+    if: github.repository_owner == 'wozhenbang2004'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Public demo credentials for the temporary Admin H2 fixture only.
+      SHENYU_E2E_USERNAME: admin
+      SHENYU_E2E_PASSWORD: '123456'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply the review candidate to the pinned base
+        run: |
+          git apply --check .github/phase4a-smoke.patch
+          git apply .github/phase4a-smoke.patch
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Record Docker Engine version
+        run: docker version --format '{{.Server.Version}}'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: First clean H2 run
+        run: npm run test:e2e
+      - name: Second clean H2 run
+        run: npm run test:e2e
+  build:
+    if: github.repository_owner == 'wozhenbang2004'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [22.x, 24.x]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply the review candidate to the pinned base
+        run: |
+          git apply --check .github/phase4a-smoke.patch
+          git apply .github/phase4a-smoke.patch
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - name: Unit tests and coverage
+        run: npm run test:coverage
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-coverage-${{ matrix.node-version }}
+          path: coverage/
+          retention-days: 7
+      - run: npm run lint
+        if: matrix.node-version == '22.x'
+      - run: npm run build --if-present

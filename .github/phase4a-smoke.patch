@@ -1,0 +1,321 @@
+diff --git a/.gitignore b/.gitignore
+index f9d1468..7d0c4ad 100755
+--- a/.gitignore
++++ b/.gitignore
+@@ -23,3 +23,8 @@ dist/*
+ 
+ # Private individual user cursor rules
+ .cursor/rules/_*.mdc
++
++# Playwright artifacts
++/test-results/
++/playwright-report/
++/e2e-artifacts/
+diff --git a/README.md b/README.md
+index 10dd433..1a2389d 100644
+--- a/README.md
++++ b/README.md
+@@ -115,11 +115,29 @@ Use `npm run test:watch` explicitly for watch mode.
+ The old Puppeteer home/login examples, development-server test runner, and browser
+ dependency installation script were removed. They asserted Ant Design Pro content
+ and outdated login behavior rather than current ShenYu workflows (see
+-[issue #652](https://github.com/apache/shenyu-dashboard/issues/652)). There is
+-currently no business E2E suite. Browser tests with a disposable ShenYu Admin
+-environment are follow-up work tracked in
++[issue #652](https://github.com/apache/shenyu-dashboard/issues/652)). There
++is an opt-in browser smoke test below; broader workflows are tracked in
+ [issue #657](https://github.com/apache/shenyu-dashboard/issues/657).
+ 
++### Browser smoke test
++
++On Linux with Docker Engine 28 or later, Bash, curl and a supported Node version,
++run `npm ci`
++and `npx playwright install --with-deps chromium`. Set
++`SHENYU_E2E_USERNAME` and `SHENYU_E2E_PASSWORD` to the demo account for
++the disposable Admin fixture, not your own credentials. For this H2 fixture, use
++`admin` / `123456` ([ShenYu quick start](https://shenyu.apache.org/docs/#quick-start-docker)). Then run
++`npm run test:e2e`.
++
++The runner starts the pinned ShenYu Admin image with an in-memory H2 database
++on a loopback port. Playwright starts the Dashboard checkout on port 8000;
++keep that port free. The smoke signs in and out through the browser without
++stubbing Admin and checks that revisiting the dashboard after logout redirects
++to sign-in. The runner removes its Admin container after the test.
++For failures, see `test-results/` for the trace and screenshot and
++`e2e-artifacts/admin.log` for Admin output. These files may contain fixture
++data; review them before sharing.
++
+ ## UI migration
+ 
+ See the [Semi Design migration stages](docs/semi-migration.md) for the metadata
+diff --git a/package-lock.json b/package-lock.json
+index 92ecd23..73dda24 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -52,6 +52,7 @@
+         "@babel/plugin-transform-react-jsx": "7.28.6",
+         "@babel/preset-env": "7.29.0",
+         "@babel/preset-react": "7.28.5",
++        "@playwright/test": "1.65.2",
+         "@testing-library/dom": "10.4.1",
+         "@testing-library/react": "16.3.0",
+         "@vitejs/plugin-react": "5.2.0",
+@@ -9961,6 +9962,22 @@
+         "url": "https://opencollective.com/pkgr"
+       }
+     },
++    "node_modules/@playwright/test": {
++      "version": "1.65.2",
++      "resolved": "https://registry.npmjs.org/@playwright/test/-/test-1.65.2.tgz",
++      "integrity": "sha512-YCNiTHPXCL7V3SOXfjAW27WcmwhqtInvsSbz8by1nRKZ7n6/GGgZfXtEx2ALLs+yUpiMptPFCT9V4HskTVw8Tg==",
++      "dev": true,
++      "license": "Apache-2.0",
++      "dependencies": {
++        "playwright": "1.65.2"
++      },
++      "bin": {
++        "playwright": "cli.js"
++      },
++      "engines": {
++        "node": ">=20"
++      }
++    },
+     "node_modules/@rc-component/portal": {
+       "version": "1.1.2",
+       "resolved": "https://registry.npmjs.org/@rc-component/portal/-/portal-1.1.2.tgz",
+@@ -22376,6 +22393,35 @@
+         "node": ">= 6"
+       }
+     },
++    "node_modules/playwright": {
++      "version": "1.65.2",
++      "resolved": "https://registry.npmjs.org/playwright/-/playwright-1.65.2.tgz",
++      "integrity": "sha512-Bfg9lfUnqknFzjWrvz2GMckl656TWYwDHiR+T8MQK1V+Sp1D+ODuxpcsnMQ31BYH+LBiKs6kXRMInesqO8F41w==",
++      "dev": true,
++      "license": "Apache-2.0",
++      "dependencies": {
++        "playwright-core": "1.65.2"
++      },
++      "bin": {
++        "playwright": "cli.js"
++      },
++      "engines": {
++        "node": ">=20"
++      }
++    },
++    "node_modules/playwright-core": {
++      "version": "1.65.2",
++      "resolved": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.2.tgz",
++      "integrity": "sha512-aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA==",
++      "dev": true,
++      "license": "Apache-2.0",
++      "bin": {
++        "playwright-core": "cli.js"
++      },
++      "engines": {
++        "node": ">=20"
++      }
++    },
+     "node_modules/possible-typed-array-names": {
+       "version": "1.1.0",
+       "resolved": "https://registry.npmjs.org/possible-typed-array-names/-/possible-typed-array-names-1.1.0.tgz",
+diff --git a/package.json b/package.json
+index e999d9f..e5e4f0e 100644
+--- a/package.json
++++ b/package.json
+@@ -19,6 +19,7 @@
+     "test:component": "npm run test:unit -- src/components",
+     "test:all": "npm run test:unit --",
+     "test:coverage": "npm run test:unit -- --coverage",
++    "test:e2e": "bash scripts/run-e2e.sh",
+     "test:watch": "npm run test:unit -- --watch",
+     "prettier": "prettier --write ./src/**/**/**/*",
+     "preview": "vite preview --host 127.0.0.1 --port 8000"
+@@ -67,6 +68,7 @@
+     "@babel/plugin-transform-react-jsx": "7.28.6",
+     "@babel/preset-env": "7.29.0",
+     "@babel/preset-react": "7.28.5",
++    "@playwright/test": "1.65.2",
+     "@testing-library/dom": "10.4.1",
+     "@testing-library/react": "16.3.0",
+     "@vitejs/plugin-react": "5.2.0",
+diff --git a/e2e/session.spec.cjs b/e2e/session.spec.cjs
+new file mode 100644
+index 0000000..3335a7e
+--- /dev/null
++++ b/e2e/session.spec.cjs
+@@ -0,0 +1,62 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++const { expect, test } = require("@playwright/test");
++
++test("signs in and out through the Dashboard", async ({ page }) => {
++  const username = process.env.SHENYU_E2E_USERNAME;
++  const password = process.env.SHENYU_E2E_PASSWORD;
++  if (!username || !password) {
++    throw new Error("Set the disposable ShenYu Admin fixture credentials.");
++  }
++
++  await page.goto("/#/user/login");
++  await page.getByPlaceholder("Account").fill(username);
++  await page.getByPlaceholder("Password", { exact: true }).fill(password);
++
++  const [login, check] = await Promise.all([
++    page.waitForResponse(
++      (response) =>
++        new URL(response.url()).pathname === "/platform/login" &&
++        response.request().method() === "POST",
++    ),
++    page.waitForResponse(
++      (response) =>
++        new URL(response.url()).pathname === "/dashboardUser/check/password" &&
++        response.request().method() === "GET",
++    ),
++    page.getByRole("button", { name: "Login", exact: true }).click(),
++  ]);
++  expect(login.ok()).toBe(true);
++  expect((await login.json()).code).toBe(200);
++  await expect(page).toHaveURL(/#\/home(?:[/?]|$)/);
++
++  expect(check.ok()).toBe(true);
++  expect((await check.json()).code).toBe(200);
++
++  const account = page.getByRole("button", { name: username, exact: true });
++  await expect(account).toBeVisible();
++  await account.click();
++  await page.getByRole("menuitem", { name: "Logout", exact: true }).click();
++  await expect(
++    page.getByRole("button", { name: "Login", exact: true }),
++  ).toBeVisible();
++
++  await page.goto("/#/home");
++  await expect(page).toHaveURL(/#\/user\/login(?:[/?]|$)/);
++  await expect(page.getByPlaceholder("Account")).toBeVisible();
++});
+diff --git a/playwright.config.cjs b/playwright.config.cjs
+new file mode 100644
+index 0000000..e61f148
+--- /dev/null
++++ b/playwright.config.cjs
+@@ -0,0 +1,38 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License.  You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++const { defineConfig } = require("@playwright/test");
++
++module.exports = defineConfig({
++  testDir: "./e2e",
++  workers: 1,
++  use: {
++    baseURL: "http://127.0.0.1:8000",
++    locale: "en-US",
++    browserName: "chromium",
++    trace: "retain-on-failure",
++    screenshot: "only-on-failure",
++  },
++  webServer: {
++    command: "npm start -- --strictPort",
++    url: "http://127.0.0.1:8000",
++    reuseExistingServer: false,
++    env: { NO_PROXY: "false" },
++    stderr: "pipe",
++    stdout: "pipe",
++  },
++});
+diff --git a/scripts/run-e2e.sh b/scripts/run-e2e.sh
+new file mode 100644
+index 0000000..861d69f
+--- /dev/null
++++ b/scripts/run-e2e.sh
+@@ -0,0 +1,62 @@
++#!/usr/bin/env bash
++# Licensed to the Apache Software Foundation (ASF) under one or more
++# contributor license agreements.  See the NOTICE file distributed with
++# this work for additional information regarding copyright ownership.
++# The ASF licenses this file to You under the Apache License, Version 2.0
++# (the "License"); you may not use this file except in compliance with
++# the License.  You may obtain a copy of the License at
++#
++# http://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++set -euo pipefail
++
++: "${SHENYU_E2E_USERNAME:?Use the disposable Admin fixture account}"
++: "${SHENYU_E2E_PASSWORD:?Use the disposable Admin fixture password}"
++
++image=ghcr.io/apache/shenyu/admin@sha256:eef635158ec8e4fec453807ad3aff477039e99aed608f31a32384152cd8d356e
++umask 077
++mkdir -p e2e-artifacts
++rm -f e2e-artifacts/admin.log
++random_key() {
++  node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))'
++}
++
++container=$(
++  SHENYU_JWT_SECRETKEY="$(random_key)" SHENYU_SYNC_WEBSOCKET_TOKEN="$(random_key)" \
++    docker run --detach --publish 127.0.0.1::9095 -e SPRING_PROFILES_ACTIVE=h2 \
++      -e SHENYU_JWT_SECRETKEY -e SHENYU_SYNC_WEBSOCKET_TOKEN "$image"
++)
++
++cleanup() {
++  local status=$?
++  if (( status != 0 )); then
++    docker logs "$container" >e2e-artifacts/admin.log 2>&1 || true
++  fi
++  docker rm --force "$container" >/dev/null
++}
++trap cleanup EXIT
++trap 'exit 130' INT
++trap 'exit 143' TERM
++
++SHENYU_ADMIN_URL="http://$(docker port "$container" 9095/tcp)"
++export SHENYU_ADMIN_URL
++ready=false
++for ((attempt = 0; attempt < 60; attempt++)); do
++  if curl --noproxy 127.0.0.1 --fail --silent --max-time 2 "$SHENYU_ADMIN_URL/actuator/health" |
++    node -e 'const data = require("fs").readFileSync(0, "utf8"); process.exit(data && JSON.parse(data).status === "UP" ? 0 : 1)' 2>/dev/null; then
++    ready=true
++    break
++  fi
++  sleep 2
++done
++if [[ $ready != true ]]; then
++  echo "The disposable ShenYu Admin did not become healthy." >&2
++  exit 1
++fi
++
++playwright test "$@"
