@@ -25,6 +25,7 @@ import {
 } from "@testing-library/react";
 import { fetchMatchingConditions } from "../../../services/api";
 import Form from "../../../components/ui/Form";
+import { message } from "../../../components/ui/feedback";
 import ConnectedRule from "./Rule";
 
 jest.mock("../../../services/api", () => ({
@@ -394,6 +395,43 @@ it("preserves existing method conditions while async descriptors replace the dic
   fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
   await waitFor(() => expect(form.handleOk).toHaveBeenCalled());
   expect(form.handleOk.mock.calls[0][0].ruleConditions).toEqual([stored]);
+});
+
+it("shows each incomplete condition and clears only the corrected row", async () => {
+  jest.spyOn(message, "error").mockImplementation(() => {});
+  const form = mount({
+    ruleConditions: [
+      { ...conditions[0], paramValue: "" },
+      {
+        paramType: "header",
+        operator: "isBlank",
+        paramName: " ",
+        paramValue: "",
+      },
+    ],
+  });
+  form.resolve();
+  const save = screen.getByRole("button", { name: "SHENYU.COMMON.SURE" });
+  fireEvent.click(save);
+  await screen.findByText(/SHENYU.CONDITION.ERROR.VALUE_REQUIRED/);
+  expect(screen.getByText(/SHENYU.CONDITION.ERROR.NAME_REQUIRED/)).toBeTruthy();
+  expect(form.handleOk).not.toHaveBeenCalled();
+
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "SHENYU.CONDITION.VALUE" }),
+    {
+      target: { value: "/orders" },
+    },
+  );
+  expect(
+    screen.queryByText(/SHENYU.CONDITION.ERROR.VALUE_REQUIRED/),
+  ).toBeNull();
+  expect(screen.getByText(/SHENYU.CONDITION.ERROR.NAME_REQUIRED/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("SHENYU.CONDITION.FIELD_NAME"), {
+    target: { value: "X-Tenant" },
+  });
+  fireEvent.click(save);
+  await waitFor(() => expect(form.handleOk).toHaveBeenCalledTimes(1));
 });
 
 it("associates strict Admin write errors with the submitted row and drops stale errors after an edit", async () => {
