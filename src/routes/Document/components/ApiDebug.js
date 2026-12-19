@@ -27,6 +27,7 @@ import React, {
   useEffect,
   useImperativeHandle,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -509,6 +510,10 @@ function ApiDebug() {
   useEffect(() => {
     setResponseInfo({});
     setActiveKey("2");
+  }, [id]);
+
+  // A pending request can reject before passive cleanup runs.
+  useLayoutEffect(() => {
     return () => {
       requestIdRef.current += 1;
     };
