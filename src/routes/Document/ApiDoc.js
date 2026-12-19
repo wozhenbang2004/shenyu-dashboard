@@ -40,12 +40,12 @@ import ApiContext from "./components/ApiContext";
 function ApiDoc({ dispatch }) {
   const [tagDetail, setTagDetail] = useState({});
   const [apiDetail, setApiDetail] = useState({});
+  const [apiTab, setApiTab] = useState();
   const [apiData, setApiData] = useState({});
   const [apiMock, setApiMock] = useState({});
 
   const searchApiRef = useRef();
-  // bumped on every selection so late responses from a previous node are dropped
-  const selectionRef = useRef(0);
+  const selectionRef = useRef();
 
   const initData = () => {
     dispatch({
@@ -72,9 +72,11 @@ function ApiDoc({ dispatch }) {
         props: { id, isLeaf },
       },
     } = e;
-    selectionRef.current += 1;
-    const selection = selectionRef.current;
+    const selection = { id, isLeaf };
+    selectionRef.current = selection;
     const isStale = () => selection !== selectionRef.current;
+    setTagDetail((current) => (!isLeaf && current.id === id ? current : {}));
+    setApiDetail((current) => (isLeaf && current.id === id ? current : {}));
     if (isLeaf) {
       // drop the previous API's mock first so stale values do not linger
       setApiMock({});
@@ -82,12 +84,14 @@ function ApiDoc({ dispatch }) {
       if (isStale()) {
         return;
       }
-      if (code !== 200) {
-        message.error(msg);
-        return;
+      // A save can finish while this selection is still loading.
+      if (!selection.saved) {
+        if (code !== 200) {
+          message.error(msg);
+          return;
+        }
+        setApiDetail(data);
       }
-      setApiDetail(data);
-      setTagDetail({});
 
       const {
         code: mockCode,
@@ -103,6 +107,7 @@ function ApiDoc({ dispatch }) {
       }
       setApiMock(mockData);
     } else {
+      setApiTab(undefined);
       const { code, message: msg, data } = await getTagDetail(id);
       if (isStale()) {
         return;
@@ -123,10 +128,11 @@ function ApiDoc({ dispatch }) {
         message.error(apiMsg);
         return;
       }
-      const { dataList: apiDataList } = apiDataRecords;
-      data.apiDataList = apiDataList;
-      setTagDetail(data);
-      setApiDetail({});
+      setTagDetail({
+        ...data,
+        ...selection.saved,
+        apiDataList: apiDataRecords.dataList,
+      });
     }
   };
 
@@ -161,19 +167,27 @@ function ApiDoc({ dispatch }) {
   };
 
   const handleAfterUpdate = async (data, refType) => {
+    const selection = selectionRef.current;
+    if (selection?.id !== data.id || selection.isLeaf !== (refType === "api")) {
+      return;
+    }
     if (refType === "tag") {
-      setTagDetail({ ...tagDetail, ...data });
+      selection.saved = data;
+      setTagDetail((current) => ({
+        ...(current.id === data.id ? current : tagDetail),
+        ...data,
+      }));
     } else if (refType === "api") {
       // derived fields (headers/parameters) are parsed server-side: reload the detail
-      const selection = selectionRef.current;
       const { code, message: msg, data: detail } = await getApiDetail(data.id);
+      if (selection !== selectionRef.current) {
+        return;
+      }
       if (code !== 200) {
         message.error(msg);
         return;
       }
-      if (selection !== selectionRef.current) {
-        return;
-      }
+      selection.saved = detail;
       setApiDetail(detail);
     }
   };
@@ -211,6 +225,8 @@ function ApiDoc({ dispatch }) {
             ) : null}
             {apiDetail.id ? (
               <ApiInfo
+                activeTab={apiTab}
+                onTabChange={setApiTab}
                 handleUpdate={handleUpdate}
                 handleDelete={handleDelete}
               />

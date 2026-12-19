@@ -38,7 +38,7 @@ function ApiInfo(props) {
     apiDetail,
     apiDetail: { document, responseParameters, requestHeaders },
   } = useContext(ApiContext);
-  const { handleUpdate, handleDelete } = props;
+  const { handleUpdate, handleDelete, activeTab = "1", onTabChange } = props;
   let requestParameters = apiDetail.requestParameters;
   let documentJSON = {};
   try {
@@ -165,7 +165,7 @@ function ApiInfo(props) {
   ];
 
   return (
-    <Tabs>
+    <Tabs activeKey={activeTab} onChange={onTabChange}>
       <Tabs.TabPane
         tab={
           <>
