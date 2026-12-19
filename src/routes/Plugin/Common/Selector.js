@@ -43,6 +43,7 @@ import {
   ConditionTextValue,
   ConditionOperatorSelect,
   changeCondition,
+  checkConditions,
   conditionErrorsFor,
   ConditionErrors,
 } from "./MatchingConditionChoices";
@@ -273,9 +274,13 @@ class AddModal extends Component {
 
     form.validateFieldsAndScroll((err, values) => {
       if (!err) {
-        const mySubmit =
-          selectValue !== "0" && this.checkConditions(selectorConditions);
-        if (mySubmit || selectValue === "0") {
+        const submit =
+          selectValue === "0" ||
+          checkConditions(selectorConditions, (conditionErrors) => {
+            this.submittedConditions = null;
+            this.setState({ conditionErrors });
+          });
+        if (submit) {
           if (isDiscovery) {
             if (
               new Set(upstreams.map((item) => item.url)).size !==
@@ -349,34 +354,6 @@ class AddModal extends Component {
           : condition,
       ),
     }));
-  };
-
-  checkConditions = (selectorConditions) => {
-    let result = true;
-    if (selectorConditions) {
-      selectorConditions.forEach((item, index) => {
-        const { paramType, operator, paramName, paramValue } = item;
-        if (
-          !paramType ||
-          !operator ||
-          (operator !== "isBlank" && !paramValue)
-        ) {
-          message.destroy();
-          message.error(`Line ${index + 1} condition is incomplete`);
-          result = false;
-        }
-        if (!paramName?.trim()) {
-          message.destroy();
-          message.error(`Line ${index + 1} condition is incomplete`);
-          result = false;
-        }
-      });
-    } else {
-      message.destroy();
-      message.error(`Incomplete condition`);
-      result = false;
-    }
-    return result;
   };
 
   initSelectorCondition = (props) => {

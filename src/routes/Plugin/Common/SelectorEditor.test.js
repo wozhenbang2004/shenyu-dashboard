@@ -25,6 +25,7 @@ import {
 } from "@testing-library/react";
 import { fetchMatchingConditions } from "../../../services/api";
 import Form from "../../../components/ui/Form";
+import { message } from "../../../components/ui/feedback";
 import ConnectedSelector from "./Selector";
 
 jest.mock("../../../services/api", () => ({
@@ -175,6 +176,29 @@ it("preserves existing method conditions while async descriptors replace the dic
   fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
   await waitFor(() => expect(form.handleOk).toHaveBeenCalled());
   expect(form.handleOk.mock.calls[0][0].selectorConditions).toEqual([stored]);
+});
+
+it("reports missing source and operator on the selector condition", async () => {
+  jest.spyOn(message, "error").mockImplementation(() => {});
+  const form = mount({
+    type: 1,
+    matchMode: 0,
+    selectorConditions: [
+      {
+        paramType: "",
+        operator: "",
+        paramName: "X-Tenant",
+        paramValue: "blue",
+      },
+    ],
+  });
+  form.resolve([]);
+  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
+  await screen.findByText(/SHENYU.CONDITION.ERROR.SOURCE_REQUIRED/);
+  expect(
+    screen.getByText(/SHENYU.CONDITION.ERROR.OPERATOR_REQUIRED/),
+  ).toBeTruthy();
+  expect(form.handleOk).not.toHaveBeenCalled();
 });
 
 it("associates strict Admin write errors with the submitted row and drops stale errors after an edit", async () => {
