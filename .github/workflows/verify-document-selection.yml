@@ -1,0 +1,28 @@
+name: Verify document selection
+on:
+  push:
+    branches: [ci/document-selection-643f4c0]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'wozhenbang2004/shenyu-dashboard'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22.x, 24.x]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 643f4c06da572d9fd54f2249f64a5f1b910a00f9
+          persist-credentials: false
+      - run: git rev-parse HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: node --version && npm ci
+      - run: npm run test:coverage
+      - run: npm run lint
+        if: matrix.node-version == '22.x'
+      - run: npm run build --if-present
