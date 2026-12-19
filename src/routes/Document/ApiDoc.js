@@ -44,8 +44,7 @@ function ApiDoc({ dispatch }) {
   const [apiMock, setApiMock] = useState({});
 
   const searchApiRef = useRef();
-  // bumped on every selection so late responses from a previous node are dropped
-  const selectionRef = useRef(0);
+  const selectionRef = useRef();
 
   const initData = () => {
     dispatch({
@@ -72,9 +71,11 @@ function ApiDoc({ dispatch }) {
         props: { id, isLeaf },
       },
     } = e;
-    selectionRef.current += 1;
-    const selection = selectionRef.current;
+    const selection = { id, isLeaf };
+    selectionRef.current = selection;
     const isStale = () => selection !== selectionRef.current;
+    setTagDetail((current) => (!isLeaf && current.id === id ? current : {}));
+    setApiDetail((current) => (isLeaf && current.id === id ? current : {}));
     if (isLeaf) {
       // drop the previous API's mock first so stale values do not linger
       setApiMock({});
@@ -86,8 +87,10 @@ function ApiDoc({ dispatch }) {
         message.error(msg);
         return;
       }
-      setApiDetail(data);
-      setTagDetail({});
+      // A save may have refreshed this API while the selection was loading.
+      setApiDetail((current) =>
+        current.id === id && current !== apiDetail ? current : data,
+      );
 
       const {
         code: mockCode,
@@ -126,7 +129,6 @@ function ApiDoc({ dispatch }) {
       const { dataList: apiDataList } = apiDataRecords;
       data.apiDataList = apiDataList;
       setTagDetail(data);
-      setApiDetail({});
     }
   };
 
@@ -162,16 +164,21 @@ function ApiDoc({ dispatch }) {
 
   const handleAfterUpdate = async (data, refType) => {
     if (refType === "tag") {
-      setTagDetail({ ...tagDetail, ...data });
+      setTagDetail((current) =>
+        current.id === data.id ? { ...current, ...data } : current,
+      );
     } else if (refType === "api") {
       // derived fields (headers/parameters) are parsed server-side: reload the detail
       const selection = selectionRef.current;
-      const { code, message: msg, data: detail } = await getApiDetail(data.id);
-      if (code !== 200) {
-        message.error(msg);
+      if (!selection?.isLeaf || selection.id !== data.id) {
         return;
       }
+      const { code, message: msg, data: detail } = await getApiDetail(data.id);
       if (selection !== selectionRef.current) {
+        return;
+      }
+      if (code !== 200) {
+        message.error(msg);
         return;
       }
       setApiDetail(detail);
