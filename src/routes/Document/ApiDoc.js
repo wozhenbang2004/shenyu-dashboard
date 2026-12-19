@@ -75,6 +75,11 @@ function ApiDoc({ dispatch }) {
     selectionRef.current += 1;
     const selection = selectionRef.current;
     const isStale = () => selection !== selectionRef.current;
+    const currentId = isLeaf ? apiDetail.id : tagDetail.id;
+    if (id !== currentId) {
+      setTagDetail({});
+      setApiDetail({});
+    }
     if (isLeaf) {
       // drop the previous API's mock first so stale values do not linger
       setApiMock({});
@@ -87,7 +92,6 @@ function ApiDoc({ dispatch }) {
         return;
       }
       setApiDetail(data);
-      setTagDetail({});
 
       const {
         code: mockCode,
@@ -126,7 +130,6 @@ function ApiDoc({ dispatch }) {
       const { dataList: apiDataList } = apiDataRecords;
       data.apiDataList = apiDataList;
       setTagDetail(data);
-      setApiDetail({});
     }
   };
 
