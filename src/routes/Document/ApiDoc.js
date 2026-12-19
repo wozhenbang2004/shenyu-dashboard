@@ -75,6 +75,8 @@ function ApiDoc({ dispatch }) {
     selectionRef.current += 1;
     const selection = selectionRef.current;
     const isStale = () => selection !== selectionRef.current;
+    setTagDetail((current) => (!isLeaf && current.id === id ? current : {}));
+    setApiDetail((current) => (isLeaf && current.id === id ? current : {}));
     if (isLeaf) {
       // drop the previous API's mock first so stale values do not linger
       setApiMock({});
@@ -87,7 +89,6 @@ function ApiDoc({ dispatch }) {
         return;
       }
       setApiDetail(data);
-      setTagDetail({});
 
       const {
         code: mockCode,
@@ -126,7 +127,6 @@ function ApiDoc({ dispatch }) {
       const { dataList: apiDataList } = apiDataRecords;
       data.apiDataList = apiDataList;
       setTagDetail(data);
-      setApiDetail({});
     }
   };
 
@@ -162,7 +162,9 @@ function ApiDoc({ dispatch }) {
 
   const handleAfterUpdate = async (data, refType) => {
     if (refType === "tag") {
-      setTagDetail({ ...tagDetail, ...data });
+      setTagDetail((current) =>
+        current.id === data.id ? { ...current, ...data } : current,
+      );
     } else if (refType === "api") {
       // derived fields (headers/parameters) are parsed server-side: reload the detail
       const selection = selectionRef.current;
@@ -174,7 +176,7 @@ function ApiDoc({ dispatch }) {
       if (selection !== selectionRef.current) {
         return;
       }
-      setApiDetail(detail);
+      setApiDetail((current) => (current.id === data.id ? detail : current));
     }
   };
 
