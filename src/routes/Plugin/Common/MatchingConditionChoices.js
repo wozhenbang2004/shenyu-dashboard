@@ -25,6 +25,7 @@ import React, {
 import Button from "@douyinfe/semi-ui/lib/es/button";
 import Input from "../../../components/ui/Input";
 import Select from "../../../components/ui/Select";
+import { message as feedback } from "../../../components/ui/feedback";
 import { fetchMatchingConditions } from "../../../services/api";
 import { getIntlContent } from "../../../utils/IntlUtils";
 import { FIXED_PARAM_TYPES } from "../../../utils/conditionDraft";
@@ -113,6 +114,32 @@ export function MatchingConditionCatalog({ namespaceId, children }) {
       {children}
     </Catalog.Provider>
   );
+}
+
+export function checkConditions(rows, previous, onInvalid) {
+  const errors = new Map();
+  for (const row of rows) {
+    const missing = [];
+    if (!row.paramType)
+      missing.push({ field: "paramType", code: "SOURCE_REQUIRED" });
+    if (!row.operator)
+      missing.push({ field: "operator", code: "OPERATOR_REQUIRED" });
+    if (!row.paramName?.trim())
+      missing.push({ field: "paramName", code: "NAME_REQUIRED" });
+    if (row.operator !== "isBlank" && !row.paramValue)
+      missing.push({ field: "paramValue", code: "VALUE_REQUIRED" });
+    if (missing.length) errors.set(row, missing);
+  }
+  if (!errors.size) return true;
+  // The local failure didn't submit a new request. Keep Admin errors on untouched rows.
+  for (const row of rows) {
+    if (!errors.has(row) && previous?.has(row))
+      errors.set(row, previous.get(row));
+  }
+  onInvalid(errors);
+  feedback.destroy();
+  feedback.error(getIntlContent("SHENYU.CONDITION.INCOMPLETE"));
+  return false;
 }
 
 // Admin v1 returns up to four field diagnostics in its error envelope.

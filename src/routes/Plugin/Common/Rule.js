@@ -33,6 +33,7 @@ import {
   ConditionTextValue,
   ConditionOperatorSelect,
   changeCondition,
+  checkConditions,
   conditionErrorsFor,
   ConditionErrors,
 } from "./MatchingConditionChoices";
@@ -147,36 +148,6 @@ class AddModal extends Component {
     });
   };
 
-  checkConditions = () => {
-    let { ruleConditions } = this.state;
-    let result = true;
-    if (ruleConditions) {
-      ruleConditions.forEach((item, index) => {
-        const { paramType, operator, paramName, paramValue } = item;
-        if (
-          !paramType ||
-          !operator ||
-          (operator !== "isBlank" && !paramValue)
-        ) {
-          message.destroy();
-          message.error(`Line ${index + 1} condition is incomplete`);
-          result = false;
-        }
-        if (!paramName?.trim()) {
-          message.destroy();
-          message.error(`Line ${index + 1} condition is incomplete`);
-          result = false;
-        }
-      });
-    } else {
-      message.destroy();
-      message.error(`Incomplete condition`);
-      result = false;
-    }
-
-    return result;
-  };
-
   handleSubmit = (e) => {
     e.preventDefault();
     const { form, multiRuleHandle, pluginName } = this.props;
@@ -195,7 +166,14 @@ class AddModal extends Component {
         handleJSON,
       } = values;
       if (!err) {
-        const submit = this.checkConditions();
+        const submit = checkConditions(
+          ruleConditions,
+          this.state.conditionErrors,
+          (conditionErrors) => {
+            this.submittedConditions = null;
+            this.setState({ conditionErrors });
+          },
+        );
         if (submit) {
           let handle;
 
