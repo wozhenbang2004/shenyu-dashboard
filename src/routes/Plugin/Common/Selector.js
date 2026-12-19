@@ -43,6 +43,7 @@ import {
   ConditionTextValue,
   ConditionOperatorSelect,
   changeCondition,
+  checkConditions,
   conditionErrorsFor,
   ConditionErrors,
 } from "./MatchingConditionChoices";
@@ -273,9 +274,12 @@ class AddModal extends Component {
 
     form.validateFieldsAndScroll((err, values) => {
       if (!err) {
-        const mySubmit =
-          selectValue !== "0" && this.checkConditions(selectorConditions);
-        if (mySubmit || selectValue === "0") {
+        const submit =
+          selectValue === "0" ||
+          checkConditions(selectorConditions, (missingFields) =>
+            this.setState({ missingFields }),
+          );
+        if (submit) {
           if (isDiscovery) {
             if (
               new Set(upstreams.map((item) => item.url)).size !==
@@ -331,7 +335,7 @@ class AddModal extends Component {
   save = (payload) => {
     const rows = payload.selectorConditions.slice();
     this.submittedConditions = rows;
-    this.setState({ conditionErrors: null });
+    this.setState({ conditionErrors: null, missingFields: null });
     this.props.handleOk(payload, (errorMessage) => {
       const errors = conditionErrorsFor(errorMessage, rows);
       if (!errors.size) return false;
@@ -349,34 +353,6 @@ class AddModal extends Component {
           : condition,
       ),
     }));
-  };
-
-  checkConditions = (selectorConditions) => {
-    let result = true;
-    if (selectorConditions) {
-      selectorConditions.forEach((item, index) => {
-        const { paramType, operator, paramName, paramValue } = item;
-        if (
-          !paramType ||
-          !operator ||
-          (operator !== "isBlank" && !paramValue)
-        ) {
-          message.destroy();
-          message.error(`Line ${index + 1} condition is incomplete`);
-          result = false;
-        }
-        if (!paramName?.trim()) {
-          message.destroy();
-          message.error(`Line ${index + 1} condition is incomplete`);
-          result = false;
-        }
-      });
-    } else {
-      message.destroy();
-      message.error(`Incomplete condition`);
-      result = false;
-    }
-    return result;
   };
 
   initSelectorCondition = (props) => {
@@ -1134,6 +1110,9 @@ class AddModal extends Component {
                 namespaceId={this.props.currentNamespaceId}
               >
                 {selectorConditions.map((item, index) => {
+                  const errors =
+                    this.state.missingFields?.get(item) ||
+                    this.state.conditionErrors?.get(item);
                   return (
                     <div key={index} className={editor["condition-row"]}>
                       <div>
@@ -1189,11 +1168,9 @@ class AddModal extends Component {
                           {getIntlContent("SHENYU.COMMON.DELETE.NAME")}
                         </Button>
                       </div>
-                      {this.state.conditionErrors?.has(item) && (
+                      {errors && (
                         <div className={editor["condition-errors"]}>
-                          <ConditionErrors
-                            errors={this.state.conditionErrors.get(item)}
-                          />
+                          <ConditionErrors errors={errors} />
                         </div>
                       )}
                     </div>

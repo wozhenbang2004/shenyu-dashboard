@@ -1,4 +1,5 @@
 {
+  "SHENYU.CONDITION.INCOMPLETE": "Please complete the missing condition fields.",
   "SHENYU.CONDITION.USE_PLACEHOLDER": "Use / as the required placeholder",
   "SHENYU.CONDITION.CONFIRM_SOURCE": "Changing the source replaces the field name or operator. The comparison value is kept.",
   "SHENYU.CONDITION.APPLY_SOURCE": "Change source",
