@@ -1,4 +1,5 @@
 {
+  "SHENYU.CONDITION.INCOMPLETE": "请补全匹配条件中缺少的字段。",
   "SHENYU.CONDITION.USE_PLACEHOLDER": "填入必需的占位符 /",
   "SHENYU.CONDITION.CONFIRM_SOURCE": "更换来源会替换字段名或运算符，比较值将保留。",
   "SHENYU.CONDITION.APPLY_SOURCE": "更换来源",

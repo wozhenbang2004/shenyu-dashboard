@@ -22,9 +22,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { fetchMatchingConditions } from "../../../services/api";
 import Form from "../../../components/ui/Form";
+import { message } from "../../../components/ui/feedback";
 import ConnectedRule from "./Rule";
 
 jest.mock("../../../services/api", () => ({
@@ -396,6 +398,45 @@ it("preserves existing method conditions while async descriptors replace the dic
   expect(form.handleOk.mock.calls[0][0].ruleConditions).toEqual([stored]);
 });
 
+it("shows each incomplete condition and clears only the corrected row", async () => {
+  jest.spyOn(message, "error").mockImplementation(() => {});
+  const form = mount({
+    ruleConditions: [
+      { ...conditions[0], paramValue: "" },
+      {
+        paramType: "header",
+        operator: "isBlank",
+        paramName: " ",
+        paramValue: "",
+      },
+    ],
+  });
+  form.resolve();
+  const save = screen.getByRole("button", { name: "SHENYU.COMMON.SURE" });
+  const path = screen.getByRole("textbox", { name: "SHENYU.CONDITION.VALUE" });
+  const name = screen.getByLabelText("SHENYU.CONDITION.FIELD_NAME");
+  const pathRow = within(path.closest(".condition-row"));
+  const headerRow = within(name.closest(".condition-row"));
+  fireEvent.click(save);
+  await pathRow.findByText(/SHENYU.CONDITION.ERROR.VALUE_REQUIRED/);
+  expect(
+    headerRow.getByText(/SHENYU.CONDITION.ERROR.NAME_REQUIRED/),
+  ).toBeTruthy();
+  expect(message.error).toHaveBeenCalledTimes(1);
+  expect(form.handleOk).not.toHaveBeenCalled();
+
+  fireEvent.change(path, { target: { value: "/orders" } });
+  expect(
+    screen.queryByText(/SHENYU.CONDITION.ERROR.VALUE_REQUIRED/),
+  ).toBeNull();
+  expect(
+    headerRow.getByText(/SHENYU.CONDITION.ERROR.NAME_REQUIRED/),
+  ).toBeTruthy();
+  fireEvent.change(name, { target: { value: "X-Tenant" } });
+  fireEvent.click(save);
+  await waitFor(() => expect(form.handleOk).toHaveBeenCalledTimes(1));
+});
+
 it("associates strict Admin write errors with the submitted row and drops stale errors after an edit", async () => {
   const row = {
     paramType: "header",
@@ -403,9 +444,10 @@ it("associates strict Admin write errors with the submitted row and drops stale 
     paramName: "X-Tenant",
     paramValue: "[",
   };
-  const form = mount({ matchMode: 0, type: 1, ruleConditions: [row] });
+  const form = mount({ ruleConditions: [row, ...conditions] });
   form.resolve([]);
-  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
+  const save = screen.getByRole("button", { name: "SHENYU.COMMON.SURE" });
+  fireEvent.click(save);
   await waitFor(() => expect(form.handleOk).toHaveBeenCalled());
   const report = form.handleOk.mock.calls[0][1];
   const error =
@@ -414,9 +456,40 @@ it("associates strict Admin write errors with the submitted row and drops stale 
   expect(screen.getByRole("alert").textContent).toContain(
     "SHENYU.CONDITION.ERROR.INVALID_REGEX",
   );
-  fireEvent.change(screen.getByDisplayValue("["), {
-    target: { value: "[A-Z]" },
+
+  jest.spyOn(message, "error").mockImplementation(() => {});
+  const path = screen.getByDisplayValue("/fixture/**");
+  const regex = screen.getByDisplayValue("[");
+  const pathRow = within(path.closest(".condition-row"));
+  const regexRow = within(regex.closest(".condition-row"));
+  fireEvent.change(path, { target: { value: "" } });
+  fireEvent.click(save);
+  await pathRow.findByText(/SHENYU.CONDITION.ERROR.VALUE_REQUIRED/);
+  expect(
+    regexRow.getByText(/SHENYU.CONDITION.ERROR.INVALID_REGEX/),
+  ).toBeTruthy();
+  expect(form.handleOk).toHaveBeenCalledTimes(1);
+
+  fireEvent.change(path, { target: { value: "/orders" } });
+  fireEvent.click(save);
+  await waitFor(() => expect(form.handleOk).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.change(path, { target: { value: "" } });
+  fireEvent.click(save);
+  await pathRow.findByText(/SHENYU.CONDITION.ERROR.VALUE_REQUIRED/);
+  act(() => {
+    form.handleOk.mock.calls[1][1](error);
   });
+  expect(
+    regexRow.getByText(/SHENYU.CONDITION.ERROR.INVALID_REGEX/),
+  ).toBeTruthy();
+  expect(
+    pathRow.getByText(/SHENYU.CONDITION.ERROR.VALUE_REQUIRED/),
+  ).toBeTruthy();
+  expect(form.handleOk).toHaveBeenCalledTimes(2);
+
+  fireEvent.change(path, { target: { value: "/orders" } });
+  fireEvent.change(regex, { target: { value: "[A-Z]" } });
   expect(screen.queryByRole("alert")).toBeNull();
   act(() => report(error));
   expect(screen.queryByRole("alert")).toBeNull();

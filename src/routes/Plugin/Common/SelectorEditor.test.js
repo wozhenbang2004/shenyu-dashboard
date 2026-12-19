@@ -22,9 +22,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { fetchMatchingConditions } from "../../../services/api";
 import Form from "../../../components/ui/Form";
+import { message } from "../../../components/ui/feedback";
 import ConnectedSelector from "./Selector";
 
 jest.mock("../../../services/api", () => ({
@@ -177,6 +179,59 @@ it("preserves existing method conditions while async descriptors replace the dic
   expect(form.handleOk.mock.calls[0][0].selectorConditions).toEqual([stored]);
 });
 
+it("reports missing source and operator on the selector condition", async () => {
+  jest.spyOn(message, "error").mockImplementation(() => {});
+  const form = mount({
+    type: 1,
+    matchMode: 0,
+    selectorConditions: [
+      {
+        paramType: "",
+        operator: "",
+        paramName: "X-Tenant",
+        paramValue: "blue",
+      },
+    ],
+  });
+  form.resolve([]);
+  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
+  await screen.findByText(/SHENYU.CONDITION.ERROR.SOURCE_REQUIRED/);
+  expect(
+    screen.getByText(/SHENYU.CONDITION.ERROR.OPERATOR_REQUIRED/),
+  ).toBeTruthy();
+  expect(form.handleOk).not.toHaveBeenCalled();
+});
+
+it("returns from Discovery to show a missing operator on Basic Config", async () => {
+  jest.spyOn(message, "error").mockImplementation(() => {});
+  const form = mount({
+    pluginId: "5",
+    isDiscovery: true,
+    discoveryConfig: { discoveryType: "" },
+    type: 1,
+    matchMode: 0,
+    selectorConditions: [
+      {
+        paramType: "header",
+        operator: "",
+        paramName: "X-Tenant",
+        paramValue: "blue",
+      },
+    ],
+  });
+  form.resolve([]);
+  const discovery = screen.getByRole("tab", {
+    name: "SHENYU.DISCOVERY.SELECTOR.CONFIG.DISCOVERY",
+  });
+  fireEvent.click(discovery);
+  expect(discovery.getAttribute("aria-selected")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "SHENYU.CONDITION.ERROR.OPERATOR_REQUIRED",
+  );
+  expect(form.handleOk).not.toHaveBeenCalled();
+});
+
 it("associates strict Admin write errors with the submitted row and drops stale errors after an edit", async () => {
   const row = {
     paramType: "header",
@@ -184,20 +239,41 @@ it("associates strict Admin write errors with the submitted row and drops stale 
     paramName: "X-Tenant",
     paramValue: "[",
   };
-  const form = mount({ matchMode: 0, type: 1, selectorConditions: [row] });
+  const form = mount({
+    matchMode: 0,
+    type: 1,
+    selectorConditions: [
+      row,
+      { ...row, paramName: "X-Region", operator: "=", paramValue: "us" },
+    ],
+  });
   form.resolve([]);
-  fireEvent.click(screen.getByRole("button", { name: "SHENYU.COMMON.SURE" }));
+  const save = screen.getByRole("button", { name: "SHENYU.COMMON.SURE" });
+  fireEvent.click(save);
   await waitFor(() => expect(form.handleOk).toHaveBeenCalled());
   const report = form.handleOk.mock.calls[0][1];
   const error =
     "Matching condition validation failed: conditions[0].paramValue=INVALID_REGEX";
+  jest.spyOn(message, "error").mockImplementation(() => {});
+  const region = screen.getByDisplayValue("us");
+  const regex = screen.getByDisplayValue("[");
+  const regionRow = within(region.closest(".condition-row"));
+  const regexRow = within(regex.closest(".condition-row"));
+  fireEvent.change(region, { target: { value: "" } });
+  fireEvent.click(save);
+  await regionRow.findByText(/SHENYU.CONDITION.ERROR.VALUE_REQUIRED/);
+  expect(form.handleOk).toHaveBeenCalledTimes(1);
+
   act(() => expect(report(error)).toBe(true));
-  expect(screen.getByRole("alert").textContent).toContain(
-    "SHENYU.CONDITION.ERROR.INVALID_REGEX",
-  );
-  fireEvent.change(screen.getByDisplayValue("["), {
-    target: { value: "[A-Z]" },
-  });
+  expect(
+    regexRow.getByText(/SHENYU.CONDITION.ERROR.INVALID_REGEX/),
+  ).toBeTruthy();
+  expect(
+    regionRow.getByText(/SHENYU.CONDITION.ERROR.VALUE_REQUIRED/),
+  ).toBeTruthy();
+  fireEvent.change(region, { target: { value: "eu" } });
+  expect(screen.getByRole("alert").textContent).toContain("INVALID_REGEX");
+  fireEvent.change(regex, { target: { value: "[A-Z]" } });
   expect(screen.queryByRole("alert")).toBeNull();
   act(() => report(error));
   expect(screen.queryByRole("alert")).toBeNull();

@@ -127,5 +127,6 @@ it("keeps invalid-condition feedback on the shared dashboard feedback API", () =
   component.handleSubmit({ preventDefault: jest.fn() });
   expect(handleOk).not.toHaveBeenCalled();
   expect(message.destroy).toHaveBeenCalled();
-  expect(message.error).toHaveBeenCalledWith("Line 1 condition is incomplete");
+  expect(message.error).toHaveBeenCalledTimes(1);
+  expect(message.error).toHaveBeenCalledWith("SHENYU.CONDITION.INCOMPLETE");
 });
