@@ -1,0 +1,28 @@
+name: Verify doc-final feedback
+on:
+  push:
+    branches: [ci/check-doc-ready-fd2b339f]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'wozhenbang2004/shenyu-dashboard'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22.x, 24.x]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fd2b339f44b5fe176c5de06fd99fdfb2685da46f
+          persist-credentials: false
+      - run: git rev-parse HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: node --version && npm ci
+      - run: npm run test:coverage
+      - run: npm run lint
+        if: matrix.node-version == '22.x'
+      - run: npm run build --if-present
